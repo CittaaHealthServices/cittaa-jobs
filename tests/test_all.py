@@ -58,9 +58,27 @@ def test_location():
     assert parse_location("Navi Mumbai, Maharashtra, India")[:2] == ("Navi Mumbai", "Maharashtra")
     assert parse_location("CH, India")[:2] == ("", "Chandigarh")
     assert parse_location("UL, India")[:2] == ("", "Uttarakhand")
-    assert parse_location("New Delhi(Civil Lines), India")[:2] == ("New Delhi", "Delhi")
+    assert parse_location("New Delhi(Civil Lines), India")[:2] == ("Delhi", "Delhi")
     assert parse_location("Atlanta, GA")[2] is True and parse_location("Atlanta, GA")[1] == ""
     assert parse_location("Panaji, GA, India")[:2] == ("Panaji", "Goa")
+    assert parse_location("Chennai(Perambur), India")[:2] == ("Chennai", "Tamil Nadu")
+    assert parse_location("Greater Bengaluru Area, India")[:2] == ("Bengaluru", "Karnataka")
+    assert parse_location("Kukatpalli, Telangana, India")[:2] == ("Hyderabad", "Telangana")
+    assert parse_location("Gachibowli, Hyderabad, Telangana")[:2] == ("Hyderabad", "Telangana")
+    assert parse_location("New Delhi, Delhi, India")[:2] == ("Delhi", "Delhi")
+    assert parse_location("Adoor, Kerala, India")[:2] == ("Adoor", "Kerala")
+
+
+def test_renormalise_fixes_saved_rows():
+    reset_db()
+    now = datetime.now(timezone.utc)
+    with db.engine.begin() as c:
+        c.execute(db.jobs.insert().values(id="x1", role="Psychologist", title="Psychologist", url="u", sources="[]",
+                                          location_raw="CH, India", city="CH", state=None, first_seen=now, last_seen=now))
+    assert collect.renormalise() == 1
+    with db.engine.connect() as c:
+        r = c.execute(db.jobs.select()).mappings().first()
+    assert (r["city"], r["state"]) == (None, "Chandigarh")
 
 
 def test_url_and_fingerprint():

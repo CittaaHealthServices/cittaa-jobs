@@ -109,9 +109,49 @@ CITY_STATE = {
     "pondicherry": "Puducherry", "shillong": "Meghalaya", "imphal": "Manipur", "agartala": "Tripura",
     "gangtok": "Sikkim",
 }
-_CITY_CANON = {"bangalore": "Bengaluru", "gurgaon": "Gurugram", "cochin": "Kochi", "trivandrum": "Thiruvananthapuram",
+_CITY_CANON = {"bengaluru": "Bengaluru", "bangalore": "Bengaluru", "gurgaon": "Gurugram", "cochin": "Kochi", "trivandrum": "Thiruvananthapuram",
                "calicut": "Kozhikode", "mysore": "Mysuru", "mangalore": "Mangaluru", "vizag": "Visakhapatnam",
-               "new delhi": "New Delhi", "pondicherry": "Puducherry"}
+               "new delhi": "Delhi", "delhi": "Delhi", "pondicherry": "Puducherry", "navi mumbai": "Navi Mumbai",
+               "greater noida": "Greater Noida", "thiruvananthapuram": "Thiruvananthapuram"}
+# Neighbourhoods and suburbs that postings name instead of the city.
+AREA_CITY = {
+    "hyderabad": ["kukatpally", "kukatpalli", "gachibowli", "madhapur", "hitech city", "hitec city", "kondapur",
+                  "banjara hills", "jubilee hills", "begumpet", "ameerpet", "miyapur", "kompally", "uppal",
+                  "lb nagar", "l b nagar", "dilsukhnagar", "manikonda", "kokapet", "nizampet", "bachupally",
+                  "sanath nagar", "keesara", "medchal", "shamshabad", "kondapur", "attapur", "mehdipatnam",
+                  "tolichowki", "habsiguda", "tarnaka", "malkajgiri", "alwal", "narsingi", "financial district",
+                  "nanakramguda", "ecil", "a s rao nagar", "sainikpuri", "kapra", "boduppal", "chandanagar",
+                  "serilingampally", "rangareddy", "ranga reddy", "medchal-malkajgiri", "hayathnagar"],
+    "bengaluru": ["whitefield", "electronic city", "koramangala", "indiranagar", "hsr layout", "jp nagar",
+                  "jayanagar", "marathahalli", "yelahanka", "hebbal", "bannerghatta", "btm layout",
+                  "sarjapur", "rajajinagar", "malleshwaram", "banashankari", "kr puram", "bellandur"],
+    "mumbai": ["andheri", "bandra", "powai", "borivali", "goregaon", "malad", "chembur", "kandivali",
+               "dadar", "worli", "lower parel", "ghatkopar", "mulund", "vikhroli", "santacruz", "kurla"],
+    "delhi": ["dwarka", "rohini", "saket", "janakpuri", "pitampura", "vasant kunj", "lajpat nagar",
+              "karol bagh", "connaught place", "mayur vihar", "civil lines"],
+    "chennai": ["anna nagar", "velachery", "adyar", "t nagar", "tambaram", "porur", "omr", "guindy"],
+    "pune": ["hinjewadi", "kharadi", "wakad", "baner", "viman nagar", "hadapsar", "kothrud", "pimpri", "chinchwad"],
+    "kolkata": ["salt lake", "new town", "rajarhat", "howrah"],
+}
+_AREA = {a: c for c, areas in AREA_CITY.items() for a in areas}
+_CITY_KEYS = sorted(list(CITY_STATE) + list(_AREA), key=len, reverse=True)
+
+
+def _match_city(text: str) -> str | None:
+    """Known city inside a place name: 'Chennai(Perambur)', 'Greater Bengaluru Area', 'Bangalore Urban'."""
+    t = text.lower()
+    if t in CITY_STATE:
+        return t
+    if t in _AREA:
+        return _AREA[t]
+    for c in _CITY_KEYS:
+        if re.search(rf"\b{re.escape(c)}\b", t):
+            return _AREA.get(c, c)
+    return None
+
+
+def _canon_city(key: str) -> str:
+    return _CITY_CANON.get(key, key.title())
 
 _FOREIGN = re.compile(
     r"\b(?:usa|united states|uk|united kingdom|canada|australia|uae|united arab emirates|dubai|abu dhabi|"
@@ -128,7 +168,7 @@ def parse_location(raw: str | None) -> tuple[str, str, bool, bool]:
     is_india is False only when the text names a foreign place and no Indian one.
     """
     raw = (raw or "").strip()
-    raw = re.sub(r"\s*\([^)]*\)", "", raw)  # "New Delhi(Civil Lines)" -> "New Delhi"
+    raw = re.sub(r"\s*\([^)]*\)?", "", raw)  # "New Delhi(Civil Lines)" -> "New Delhi"
     low = raw.lower()
     remote = bool(_REMOTE.search(raw))
     parts = [p.strip() for p in re.split(r"[,/|;]", raw) if p.strip()]
@@ -137,19 +177,21 @@ def parse_location(raw: str | None) -> tuple[str, str, bool, bool]:
     says_india = "india" in low
     for p in parts:
         pl = p.lower()
-        if not city and pl in CITY_STATE:
-            city = _CITY_CANON.get(pl, p.title() if p.isupper() or p.islower() else p)
-            state = state or CITY_STATE[pl]
+        key = None if city else _match_city(pl)
+        if key:
+            city = _canon_city(key)
+            state = state or CITY_STATE[key]
         elif not state and pl in _STATE_BY_LOWER and (len(pl) > 3 or says_india):
             state = _STATE_BY_LOWER[pl]
     if not city and parts and not _REMOTE.search(parts[0]) and parts[0].lower() not in _STATE_BY_LOWER \
             and parts[0].lower() not in CITY_STATE:
-        city = parts[0]
+        c = re.sub(r"^greater\s+|\s+(?:area|district|region|division)$", "", parts[0], flags=re.I).strip()
+        city = c.title() if c.isupper() or c.islower() else c
     if not state:  # a known city mentioned anywhere in the text
         for c, s in sorted(CITY_STATE.items(), key=lambda kv: -len(kv[0])):
             if re.search(rf"\b{re.escape(c)}\b", low):
                 state = s
-                city = city or _CITY_CANON.get(c, c.title())
+                city = city or _canon_city(c)
                 break
     foreign = bool(_FOREIGN.search(raw)) and not says_india
     indian = "india" in low or bool(state)

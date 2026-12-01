@@ -25,6 +25,10 @@ KEEP_DAYS = 120
 @asynccontextmanager
 async def lifespan(_app):
     db.init()
+    try:
+        collect.renormalise()
+    except Exception:
+        log.exception("Could not tidy saved locations")
     yield
 
 

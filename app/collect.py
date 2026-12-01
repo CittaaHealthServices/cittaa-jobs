@@ -181,9 +181,26 @@ def save(conn, recs: list[dict], run_id: int, now: datetime) -> tuple[int, int]:
     return new, seen
 
 
+def renormalise() -> int:
+    """Re-read every saved posting's location with the current rules (city names, state codes)."""
+    J = db.jobs
+    changed = 0
+    with db.engine.begin() as conn:
+        for r in conn.execute(select(J.c.id, J.c.location_raw, J.c.city, J.c.state)).mappings().all():
+            city, state, _, _ = parse_location(r["location_raw"])
+            city, state = city or None, state or None
+            if (city, state) != (r["city"], r["state"]):
+                conn.execute(J.update().where(J.c.id == r["id"]).values(city=city, state=state))
+                changed += 1
+    if changed:
+        log.info("Tidied the location of %d saved postings", changed)
+    return changed
+
+
 def run(backfill: bool | None = None, fetch: Callable = jobspy_fetch,
         pause: Callable[[float], None] = time.sleep) -> dict:
     db.init()
+    renormalise()
     now = datetime.now(UTC)
     with db.engine.begin() as conn:
         R = db.runs
