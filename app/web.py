@@ -28,6 +28,10 @@ async def lifespan(_app):
     yield
 
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+for _noisy in ("JobSpy", "jobspy", "urllib3", "httpx"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
+
 app = FastAPI(title="Cittaa Jobs", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 log = logging.getLogger("web")
