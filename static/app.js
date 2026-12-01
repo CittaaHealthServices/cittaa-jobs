@@ -13,7 +13,7 @@ const fmtWhen=iso=>new Date(iso).toLocaleString("en-IN",{day:"numeric",month:"sh
 let JOBS=[],LATEST=null,RUNNING=false;
 let saved=new Set();try{saved=new Set(JSON.parse(localStorage.getItem("cj_saved")||"[]"))}catch(e){}
 const persist=()=>{try{localStorage.setItem("cj_saved",JSON.stringify([...saved]))}catch(e){}};
-const S={q:"",role:"",src:"",win:"new",state:"",mode:"",exp:"",view:"list",limit:50};
+const S={q:"",role:"",src:"",win:"new",state:"",city:"",mode:"",exp:"",view:"list",limit:50};
 
 function expMin(s){if(!s)return null;const m=String(s).match(/(\d+)/);return m?+m[1]:(/fresher/i.test(s)?0:null)}
 function salary(j){
@@ -42,7 +42,7 @@ async function load(){
     const today=istDay(new Date());
     JOBS=d.jobs.map(j=>prep(j,today)).sort((a,b)=>(b.isNew-a.isNew)||a.days-b.days||(b.first_seen>a.first_seen?1:-1));
     if(!LATEST||!LATEST.new_jobs||LATEST.backfill){if(S.win==="new"&&!JOBS.some(j=>j.isNew))S.win="7"}
-    fillStates();renderStatus();render();
+    fillStates();fillCities();renderStatus();render();
     if(RUNNING)setTimeout(load,60000);
   }catch(e){
     $("status").innerHTML=`<div class="banner warn"><div><div class="k">Can't load postings</div><div class="t">The server didn't answer. Refresh the page in a minute.</div></div></div>`;
@@ -73,6 +73,15 @@ function fillStates(){
   $("state").innerHTML=`<option value="">Every state</option>`+states.map(s=>`<option ${s===cur?"selected":""}>${esc(s)}</option>`).join("");
 }
 
+function fillCities(){
+  const counts={};
+  JOBS.forEach(j=>{if(j.city&&(!S.state||j.state===S.state))counts[j.city]=(counts[j.city]||0)+1});
+  const cities=Object.keys(counts).sort((a,b)=>a.localeCompare(b));
+  if(S.city&&!counts[S.city])S.city="";
+  $("city").innerHTML=`<option value="">${S.state?"Every city in "+esc(S.state):"Every city"}</option>`+
+    cities.map(c=>`<option value="${esc(c)}" ${c===S.city?"selected":""}>${esc(c)} (${counts[c]})</option>`).join("");
+}
+
 function base(ignore){
   const q=S.q.trim().toLowerCase();
   return JOBS.filter(j=>{
@@ -85,6 +94,7 @@ function base(ignore){
       if(S.win==="30"&&j.days>=30)return false;
     }
     if(S.state&&j.state!==S.state)return false;
+    if(S.city&&j.city!==S.city)return false;
     if(S.mode==="remote"&&!j.remote)return false;
     if(S.mode==="onsite"&&j.remote)return false;
     if(S.exp!==""){const e=j.emin;if(e==null)return false;
@@ -156,7 +166,10 @@ document.addEventListener("click",e=>{
   S.limit=50;render();
 });
 $("q").addEventListener("input",e=>{S.q=e.target.value;S.limit=50;render()});
-["state","mode","exp"].forEach(k=>$(k).addEventListener("change",e=>{S[k]=e.target.value;S.limit=50;render()}));
+["state","city","mode","exp"].forEach(k=>$(k).addEventListener("change",e=>{S[k]=e.target.value;
+  if(k==="state"){S.city="";fillCities()}
+  if(k==="city"&&S.city&&!S.state){const j=JOBS.find(x=>x.city===S.city);if(j&&j.state){S.state=j.state;$("state").value=j.state;fillCities()}}
+  S.limit=50;render()}));
 $("moreBtn").onclick=()=>{S.limit+=50;renderList()};
 $("csv").onclick=()=>{
   const rows=base();const head=["Role","Title","Organisation","City","State","Location","Remote","Job type","Experience","Salary","Posted","First listed","Link","Also on"];
