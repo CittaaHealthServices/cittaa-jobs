@@ -56,6 +56,11 @@ def test_location():
     assert parse_location("Remote, India")[3] is True
     assert parse_location("Mumbai, Maharashtra")[2] is True
     assert parse_location("Navi Mumbai, Maharashtra, India")[:2] == ("Navi Mumbai", "Maharashtra")
+    assert parse_location("CH, India")[:2] == ("", "Chandigarh")
+    assert parse_location("UL, India")[:2] == ("", "Uttarakhand")
+    assert parse_location("New Delhi(Civil Lines), India")[:2] == ("New Delhi", "Delhi")
+    assert parse_location("Atlanta, GA")[2] is True and parse_location("Atlanta, GA")[1] == ""
+    assert parse_location("Panaji, GA, India")[:2] == ("Panaji", "Goa")
 
 
 def test_url_and_fingerprint():
@@ -104,13 +109,10 @@ def test_run_merges_and_tracks_sources():
             raw("Speech Therapist", "Talk Centre", "Pune, Maharashtra, India", "https://www.linkedin.com/jobs/view/9"),
         ],
     }
-    fetch, calls = fake_fetch_factory(data, fail=("google",))
+    fetch, calls = fake_fetch_factory(data)
     s = collect.run(fetch=fetch, pause=lambda _: None)
     assert s["backfill"] is True and s["new"] == 2
-    assert s["status"] == "partial"  # google failed
     assert all(h == collect.BACKFILL_HOURS for _, _, h in calls)
-    google_calls = [c for c in calls if c[0] == "google"]
-    assert len(google_calls) == 6 * collect.ATTEMPTS  # 6 search terms, retried
     with db.engine.connect() as c:
         rows = {r["role"]: r for r in c.execute(db.jobs.select()).mappings()}
     psy = rows["Psychologist"]
@@ -126,7 +128,17 @@ def test_run_merges_and_tracks_sources():
     s2 = collect.run(fetch=fetch2, pause=lambda _: None)
     assert s2["backfill"] is False and s2["new"] == 1 and s2["seen_again"] == 1
     assert all(h == collect.NIGHTLY_HOURS for _, _, h in calls2)
-    assert s2["status"] == "partial"  # linkedin/naukri/google found nothing
+    assert s2["status"] == "partial"  # linkedin/naukri found nothing
+
+
+def test_failing_site_is_retried_and_partial():
+    reset_db()
+    data = {("indeed", "psychologist"): [raw("Psychologist", "A", "Pune", "https://in.indeed.com/viewjob?jk=p")],
+            ("linkedin", "psychologist"): [raw("Psychologist", "B", "Pune", "https://linkedin.com/jobs/view/1")]}
+    fetch, calls = fake_fetch_factory(data, fail=("naukri",))
+    s = collect.run(fetch=fetch, pause=lambda _: None)
+    assert s["status"] == "partial" and s["new"] == 2
+    assert len([c for c in calls if c[0] == "naukri"]) == 6 * collect.ATTEMPTS
 
 
 def test_all_sites_fail_marks_failed():

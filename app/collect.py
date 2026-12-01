@@ -23,7 +23,7 @@ from .roles import ROLES, canonical_url, classify, fingerprint, parse_location
 log = logging.getLogger("collector")
 UTC = timezone.utc
 
-SITES = ["indeed", "linkedin", "naukri", "google"]
+SITES = ["indeed", "linkedin", "naukri"]  # Google Jobs returns nothing from cloud servers
 RESULTS = {"indeed": 100, "linkedin": 100, "naukri": 100, "google": 60}
 NIGHTLY_HOURS = 48          # overlap with the previous night so late-listed postings aren't missed
 BACKFILL_HOURS = 24 * 30
@@ -212,13 +212,18 @@ def run(backfill: bool | None = None, fetch: Callable = jobspy_fetch,
                 if err:
                     st["failed_searches"] += 1
                     st["errors"].append(f"{term}: {err}")
+                dropped = []
                 for raw in rows:
                     rec = normalise(raw, site)
                     if rec:
                         records.append(rec)
                         st["kept"] += 1
+                    else:
+                        dropped.append(f"{raw.get('title')} @ {raw.get('location')}")
+                if dropped:
+                    log.info("  dropped %d, e.g. %s", len(dropped), " | ".join(dropped[:12]))
                 log.info("%-8s %-24s found %3d  kept so far %4d  %s", site, term, len(rows), st["kept"], err or "")
-                pause(random.uniform(4, 9))
+                pause(random.uniform(30, 50) if site == "linkedin" else random.uniform(4, 9))
 
     finished = datetime.now(UTC)
     with db.engine.begin() as conn:

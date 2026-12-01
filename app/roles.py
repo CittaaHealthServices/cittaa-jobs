@@ -65,10 +65,18 @@ STATES = [
 _STATE_ALIASES = {
     "orissa": "Odisha", "pondicherry": "Puducherry", "new delhi": "Delhi", "delhi ncr": "Delhi",
     "nct of delhi": "Delhi", "national capital territory of delhi": "Delhi", "j&k": "Jammu and Kashmir",
-    "uttaranchal": "Uttarakhand", "tn": "Tamil Nadu", "up": "Uttar Pradesh", "mp": "Madhya Pradesh",
-    "ap": "Andhra Pradesh", "wb": "West Bengal", "ka": "Karnataka", "mh": "Maharashtra",
-    "ts": "Telangana", "tg": "Telangana", "dl": "Delhi", "hr": "Haryana", "gj": "Gujarat",
-    "kl": "Kerala", "rj": "Rajasthan", "pb": "Punjab",
+    "uttaranchal": "Uttarakhand",
+    # two-letter codes used by Indeed and others
+    "an": "Andaman and Nicobar Islands", "ap": "Andhra Pradesh", "ar": "Arunachal Pradesh", "as": "Assam",
+    "br": "Bihar", "ch": "Chandigarh", "ct": "Chhattisgarh", "cg": "Chhattisgarh",
+    "dn": "Dadra and Nagar Haveli and Daman and Diu", "dd": "Dadra and Nagar Haveli and Daman and Diu",
+    "dl": "Delhi", "ga": "Goa", "gj": "Gujarat", "hr": "Haryana", "hp": "Himachal Pradesh",
+    "jk": "Jammu and Kashmir", "jh": "Jharkhand", "ka": "Karnataka", "kl": "Kerala", "la": "Ladakh",
+    "ld": "Lakshadweep", "mp": "Madhya Pradesh", "mh": "Maharashtra", "mn": "Manipur", "ml": "Meghalaya",
+    "mz": "Mizoram", "nl": "Nagaland", "or": "Odisha", "od": "Odisha", "py": "Puducherry", "pb": "Punjab",
+    "rj": "Rajasthan", "sk": "Sikkim", "tn": "Tamil Nadu", "tg": "Telangana", "ts": "Telangana",
+    "tr": "Tripura", "up": "Uttar Pradesh", "ut": "Uttarakhand", "uk": "Uttarakhand", "ul": "Uttarakhand",
+    "wb": "West Bengal",
 }
 _STATE_BY_LOWER = {s.lower(): s for s in STATES} | _STATE_ALIASES
 
@@ -120,28 +128,31 @@ def parse_location(raw: str | None) -> tuple[str, str, bool, bool]:
     is_india is False only when the text names a foreign place and no Indian one.
     """
     raw = (raw or "").strip()
+    raw = re.sub(r"\s*\([^)]*\)", "", raw)  # "New Delhi(Civil Lines)" -> "New Delhi"
     low = raw.lower()
     remote = bool(_REMOTE.search(raw))
     parts = [p.strip() for p in re.split(r"[,/|;]", raw) if p.strip()]
     parts = [p for p in parts if p.lower() not in ("india", "in", "ind")]
     city, state = "", ""
+    says_india = "india" in low
     for p in parts:
         pl = p.lower()
-        if not state and pl in _STATE_BY_LOWER:
-            state = _STATE_BY_LOWER[pl]
-        elif not city and pl in CITY_STATE:
+        if not city and pl in CITY_STATE:
             city = _CITY_CANON.get(pl, p.title() if p.isupper() or p.islower() else p)
             state = state or CITY_STATE[pl]
-    if not city and parts and not _REMOTE.search(parts[0]) and parts[0].lower() not in _STATE_BY_LOWER:
+        elif not state and pl in _STATE_BY_LOWER and (len(pl) > 3 or says_india):
+            state = _STATE_BY_LOWER[pl]
+    if not city and parts and not _REMOTE.search(parts[0]) and parts[0].lower() not in _STATE_BY_LOWER \
+            and parts[0].lower() not in CITY_STATE:
         city = parts[0]
     if not state:  # a known city mentioned anywhere in the text
-        for c, s in CITY_STATE.items():
+        for c, s in sorted(CITY_STATE.items(), key=lambda kv: -len(kv[0])):
             if re.search(rf"\b{re.escape(c)}\b", low):
                 state = s
                 city = city or _CITY_CANON.get(c, c.title())
                 break
+    foreign = bool(_FOREIGN.search(raw)) and not says_india
     indian = "india" in low or bool(state)
-    foreign = bool(_FOREIGN.search(raw))
     is_india = indian or not foreign
     return city, state, is_india, remote
 
