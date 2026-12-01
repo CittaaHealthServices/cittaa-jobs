@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cittaa Jobs</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
+<style>
+:root{
+  --co-purple:#5d468e;--co-purple-deep:#4a3772;--co-purple-2:#9c8ac8;--co-purple-soft:#efebf7;
+  --co-teal:#2b797b;--co-sage:#afd2c8;--co-mint:#d6e9d5;--co-salmon:#f8ab97;--co-salmon-soft:#fde9e2;--co-cream:#f4e5ba;
+  --co-numeral:"ivymode","Ivy Mode","Fraunces",Georgia,serif;
+  --co-bg:#f6f3ef;--co-card:#fff;--co-ink:#34393d;--co-muted:#6a7075;--co-line:#e3dcd3;--co-beige:#ebe6e0;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--co-bg);color:var(--co-ink);font:15px/1.45 Satoshi,Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select{font:inherit;color:inherit}
+a{color:inherit}
+/* header */
+header{position:sticky;top:0;z-index:5;background:#fff;box-shadow:inset 0 3px 0 0 var(--co-purple);border-bottom:1px solid var(--co-line);height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 32px}
+.brand{display:flex;align-items:center;gap:14px}
+.logo{font-family:"Kaushan Script",cursive;color:var(--co-purple);font-size:24px;letter-spacing:.24px}
+.brand .sep{width:1px;height:22px;background:var(--co-line)}
+.brand .app{font-size:14px;font-weight:500;letter-spacing:3.92px;text-transform:uppercase}
+.hdr-right{display:flex;align-items:center;gap:18px;font-size:14px;color:var(--co-muted)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--co-teal);margin-right:6px;vertical-align:1px}
+/* layout */
+.wrap{display:grid;grid-template-columns:250px 1fr;gap:30px;padding:28px 32px 60px 24px;max-width:1480px;margin:0 auto}
+aside{position:sticky;top:92px;align-self:start}
+.input{width:100%;background:#fff;border:1px solid var(--co-line);border-radius:10px;padding:9px 12px;font-size:14px;outline:none}
+.input:focus{border-color:var(--co-purple-2)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#fff;border:1px solid var(--co-line);border-radius:10px;padding:3px;margin:12px 0 16px}
+.seg button{border:0;background:transparent;border-radius:7px;padding:5px 6px;font-size:13.5px;font-weight:500;cursor:pointer}
+.seg button.on{background:var(--co-purple);color:#fff}
+.sec{font-size:11px;font-weight:500;letter-spacing:1.43px;text-transform:uppercase;color:var(--co-muted);margin:18px 10px 6px}
+.nav button{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:transparent;text-align:left;padding:5px 10px 5px 10px;border-radius:8px;font-size:14px;color:var(--co-muted);cursor:pointer}
+.nav button .l{display:flex;align-items:center;gap:10px}
+.nav button .l::before{content:"";width:5px;height:5px;border-radius:50%;background:#c9c2b8}
+.nav button:hover{background:var(--co-beige)}
+.nav button.on{background:var(--co-purple-soft);color:var(--co-purple-deep);font-weight:500}
+.nav button.on .l::before{background:var(--co-salmon)}
+.badge{background:var(--co-purple);color:#fff;font-size:10.5px;font-weight:600;border-radius:20px;padding:0 6px;line-height:18px;min-width:20px;text-align:center}
+.badge.ghost{background:transparent;color:var(--co-muted);font-weight:500}
+.note{font-size:12.5px;color:var(--co-muted);margin:18px 10px 0;line-height:1.5}
+/* main */
+.banner{background:#fff;border:1px solid var(--co-line);border-left:3px solid var(--co-purple-2);border-radius:12px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+.banner.ok{border-left-color:var(--co-teal)}.banner.soft{border-left-color:#c48a2c}.banner.warn{border-left-color:#c2412d}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.pill{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;cursor:default}
+.pill.good{background:var(--co-mint);color:#24595a}.pill.part{background:#fff3dc;color:#8a5a12}.pill.bad{background:var(--co-salmon-soft);color:#9a4a35}
+.banner .k{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--co-muted)}
+.banner .t{font-size:14.5px}
+.titlebar{display:flex;justify-content:space-between;align-items:flex-start;gap:24px}
+h1{font-size:28px;font-weight:500;margin:0 0 6px;letter-spacing:-.2px}
+.lede{color:var(--co-muted);max-width:760px;margin:0}
+.bignum{text-align:right;flex:none}
+.bignum .n{font-family:var(--co-numeral);font-size:40px;line-height:1;color:var(--co-purple)}
+.bignum .c{font-size:13px;color:var(--co-muted)}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:22px 0 6px}
+.stat{background:#fff;border:1px solid var(--co-line);border-radius:12px;padding:12px 14px;cursor:pointer;transition:border-color .15s}
+.stat:hover{border-color:var(--co-purple-2)}
+.stat.on{border-color:var(--co-purple);box-shadow:0 0 0 1px var(--co-purple)}
+.stat .r{font-size:12.5px;color:var(--co-muted)}
+.stat .v{font-family:var(--co-numeral);font-size:26px;color:var(--co-ink);line-height:1.2}
+.stat .d{font-size:12px;color:var(--co-teal);font-weight:600}
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--co-line);margin:20px 0 16px}
+.tabs button{border:0;background:transparent;padding:8px 0;font-size:14.5px;font-weight:500;color:var(--co-muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--co-purple);border-bottom-color:var(--co-purple)}
+.tabs .cnt{font-size:12px;color:var(--co-muted);margin-left:5px;font-weight:400}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+select.input{width:auto;min-width:180px;padding-right:30px;cursor:pointer}
+.spacer{flex:1}
+.btn{border-radius:10px;padding:8px 14px;font-size:14px;font-weight:500;cursor:pointer;border:1px solid var(--co-line);background:#fff;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--co-purple-2)}
+.btn.primary{background:var(--co-purple);border-color:var(--co-purple);color:#fff}
+.btn.primary:hover{background:var(--co-purple-deep)}
+.group{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:var(--co-purple-deep);font-weight:600;margin:22px 0 10px}
+.group span{font-family:var(--co-numeral);font-size:16px;letter-spacing:0;margin-left:6px;font-weight:400;color:var(--co-ink)}
+.card{background:#fff;border:1px solid var(--co-line);border-left:3px solid var(--co-line);border-radius:12px;padding:14px 18px;margin-bottom:10px;display:grid;grid-template-columns:1fr auto;gap:12px}
+.card.new{border-left-color:var(--co-purple)}
+.kick{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--co-purple);font-weight:600}
+.jt{font-size:17px;font-weight:500;margin:3px 0 2px}
+.meta{color:var(--co-muted);font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.chip{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--co-beige);color:var(--co-ink)}
+.chip.p{background:var(--co-purple-soft);color:var(--co-purple-deep)}
+.chip.t{background:var(--co-mint);color:#24595a}
+.chip.s{background:var(--co-salmon-soft);color:#9a4a35}
+.side{text-align:right;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:10px}
+.src{display:inline-flex;border:1px solid var(--co-line);border-radius:999px;overflow:hidden;font-size:11.5px;font-weight:600}
+.src a{padding:2px 9px;text-decoration:none}
+.src a:hover{background:var(--co-purple-soft)}
+.src a+a{border-left:1px solid var(--co-line);color:var(--co-muted);font-weight:500}
+.when{font-size:13px;color:var(--co-muted)}
+.acts{display:flex;gap:8px}
+.star{border:1px solid var(--co-line);background:#fff;border-radius:10px;width:36px;height:36px;cursor:pointer;font-size:16px;color:var(--co-muted)}
+.star.on{color:#c48a2c;border-color:#e9cf96;background:#fff8e8}
+.empty{background:#fff;border:1px dashed var(--co-line);border-radius:12px;padding:40px;text-align:center;color:var(--co-muted)}
+.more{display:flex;justify-content:center;margin-top:14px}
+@media (max-width:980px){.wrap{grid-template-columns:minmax(0,1fr);padding:18px 16px 48px;gap:18px}aside{position:static}
+.nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
+.nav button{width:auto;flex:none;border:1px solid var(--co-line);background:#fff;border-radius:999px;padding:6px 12px;gap:8px}
+.nav button .l::before{display:none}.sec{margin:14px 2px 6px}.note{display:none}
+.stats{display:flex;overflow-x:auto;scrollbar-width:none}.stats::-webkit-scrollbar{display:none}.stat{flex:0 0 150px}
+.titlebar{flex-direction:column;gap:8px}.bignum{text-align:left;display:flex;align-items:baseline;gap:8px}
+.tabs{gap:18px;overflow-x:auto}.tabs button{flex:none}
+.card{grid-template-columns:minmax(0,1fr);padding:14px}.side{align-items:flex-start;text-align:left;flex-direction:row;flex-wrap:wrap;align-items:center}
+.acts{width:100%}.acts .btn{flex:1;justify-content:center}select.input{flex:1 1 160px}
+header{padding:0 16px}.hdr-right .lbl{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">Cittaa</span><span class="sep"></span><span class="app">Jobs</span></div>
+  <div class="hdr-right"><span><span class="dot"></span><span class="lbl">Last updated </span><b id="lastRun" style="color:var(--co-ink);font-weight:500">…</b></span></div>
+</header>
+<div class="wrap">
+  <aside>
+    <input class="input" id="q" placeholder="Search title, organisation, city" autocomplete="off">
+    <div class="seg"><button class="on" data-view="list">Postings</button><button data-view="saved">Saved <span id="savedCount"></span></button></div>
+    <div class="sec">Roles</div>
+    <div class="nav" id="roleNav"></div>
+    <div class="sec">Sources</div>
+    <div class="nav" id="srcNav"></div>
+    <p class="note">Updated every night at 11:30 PM IST from LinkedIn, Indeed, Naukri and Google Jobs, across India. A posting listed on more than one site appears once.</p>
+  </aside>
+  <main>
+    <div id="status"></div>
+    <div class="titlebar">
+      <div>
+        <h1>Job postings</h1>
+        <p class="lede">Openings for psychologists, special educators, occupational therapists, speech therapists and behaviour therapists across India.</p>
+      </div>
+      <div class="bignum"><div class="n" id="newToday">–</div><div class="c">new in latest update</div></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="tabs" id="tabs">
+      <button data-win="new" class="on">New<span class="cnt" id="cnew"></span></button>
+      <button data-win="7">This week<span class="cnt" id="c7"></span></button>
+      <button data-win="30">Last 30 days<span class="cnt" id="c30"></span></button>
+      <button data-win="all">All<span class="cnt" id="call"></span></button>
+    </div>
+    <div class="filters">
+      <select class="input" id="state"><option value="">Every state</option></select>
+      <select class="input" id="mode"><option value="">On-site and remote</option><option value="onsite">On-site only</option><option value="remote">Remote only</option></select>
+      <select class="input" id="exp"><option value="">Any experience</option><option value="0">Freshers (0–1 yr)</option><option value="2">2–4 yrs</option><option value="5">5+ yrs</option></select>
+      <span class="spacer"></span>
+      <button class="btn" id="csv">Download CSV</button>
+    </div>
+    <div id="list"><div class="empty">Loading postings…</div></div>
+    <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

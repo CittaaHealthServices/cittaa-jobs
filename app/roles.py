@@ -1,0 +1,175 @@
+"""Role matching, India location parsing and duplicate keys for job postings."""
+from __future__ import annotations
+
+import hashlib
+import re
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
+# The five roles Cittaa tracks, with the search term used on each job site
+# and the title pattern a posting must match to be kept.
+ROLES: dict[str, dict] = {
+    "Psychologist": {
+        "terms": ["psychologist"],
+        "pattern": r"psycholog(?:ist|ists)\b|psycho-?therapist",
+    },
+    "Special Educator": {
+        "terms": ["special educator"],
+        "pattern": r"special\s*(?:needs\s*)?educat(?:or|ion\s+teacher)|special\s+ed(?:ucation)?\s+teacher|\bsped\b|shadow\s+teacher",
+    },
+    "Occupational Therapist": {
+        "terms": ["occupational therapist"],
+        "pattern": r"occupational\s+therap",
+    },
+    "Speech Therapist": {
+        "terms": ["speech therapist"],
+        "pattern": r"speech(?:\s*(?:and|&|-)?\s*language)?\s+(?:therap|patholog)|speech\s*-\s*language|\bslp\b|speech\s+&?\s*hearing\s+therap",
+    },
+    "Behaviour Therapist": {
+        "terms": ["behaviour therapist", "behavior therapist"],
+        "pattern": r"behaviou?r(?:al)?\s+(?:therap|analyst|technician|interventionist)|\baba\s+(?:therap|instructor|technician)|\brbt\b|\bbcba\b",
+    },
+}
+ROLE_ORDER = list(ROLES)
+_ROLE_RX = [(name, re.compile(cfg["pattern"], re.I)) for name, cfg in ROLES.items()]
+
+# Titles that contain a role keyword but are not that job.
+_EXCLUDE_RX = re.compile(
+    r"\b(?:sales|marketing|business development|bde|telecaller|tele-?caller|recruiter|"
+    r"content writer|data entry|medical representative|front desk|receptionist)\b",
+    re.I,
+)
+
+
+def classify(title: str | None) -> str | None:
+    """Return the role a job title belongs to, or None if it isn't one of the five."""
+    if not title:
+        return None
+    t = " ".join(title.split())
+    if _EXCLUDE_RX.search(t):
+        return None
+    for name, rx in _ROLE_RX:
+        if rx.search(t):
+            return name
+    return None
+
+
+STATES = [
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
+    "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",
+    "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
+    "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
+    "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
+    "Lakshadweep", "Puducherry",
+]
+_STATE_ALIASES = {
+    "orissa": "Odisha", "pondicherry": "Puducherry", "new delhi": "Delhi", "delhi ncr": "Delhi",
+    "nct of delhi": "Delhi", "national capital territory of delhi": "Delhi", "j&k": "Jammu and Kashmir",
+    "uttaranchal": "Uttarakhand", "tn": "Tamil Nadu", "up": "Uttar Pradesh", "mp": "Madhya Pradesh",
+    "ap": "Andhra Pradesh", "wb": "West Bengal", "ka": "Karnataka", "mh": "Maharashtra",
+    "ts": "Telangana", "tg": "Telangana", "dl": "Delhi", "hr": "Haryana", "gj": "Gujarat",
+    "kl": "Kerala", "rj": "Rajasthan", "pb": "Punjab",
+}
+_STATE_BY_LOWER = {s.lower(): s for s in STATES} | _STATE_ALIASES
+
+# City -> state, for postings that give only a city.
+CITY_STATE = {
+    "hyderabad": "Telangana", "secunderabad": "Telangana", "warangal": "Telangana",
+    "bengaluru": "Karnataka", "bangalore": "Karnataka", "mysuru": "Karnataka", "mysore": "Karnataka",
+    "mangaluru": "Karnataka", "mangalore": "Karnataka", "hubli": "Karnataka",
+    "mumbai": "Maharashtra", "navi mumbai": "Maharashtra", "thane": "Maharashtra", "pune": "Maharashtra",
+    "nagpur": "Maharashtra", "nashik": "Maharashtra", "aurangabad": "Maharashtra",
+    "delhi": "Delhi", "new delhi": "Delhi",
+    "gurugram": "Haryana", "gurgaon": "Haryana", "faridabad": "Haryana", "panchkula": "Haryana",
+    "noida": "Uttar Pradesh", "greater noida": "Uttar Pradesh", "ghaziabad": "Uttar Pradesh",
+    "lucknow": "Uttar Pradesh", "kanpur": "Uttar Pradesh", "varanasi": "Uttar Pradesh", "agra": "Uttar Pradesh",
+    "chennai": "Tamil Nadu", "coimbatore": "Tamil Nadu", "madurai": "Tamil Nadu", "trichy": "Tamil Nadu",
+    "tiruchirappalli": "Tamil Nadu", "vellore": "Tamil Nadu",
+    "kolkata": "West Bengal", "howrah": "West Bengal", "siliguri": "West Bengal",
+    "ahmedabad": "Gujarat", "surat": "Gujarat", "vadodara": "Gujarat", "rajkot": "Gujarat", "gandhinagar": "Gujarat",
+    "kochi": "Kerala", "cochin": "Kerala", "ernakulam": "Kerala", "thiruvananthapuram": "Kerala",
+    "trivandrum": "Kerala", "kozhikode": "Kerala", "calicut": "Kerala", "thrissur": "Kerala",
+    "jaipur": "Rajasthan", "jodhpur": "Rajasthan", "udaipur": "Rajasthan", "kota": "Rajasthan",
+    "chandigarh": "Chandigarh", "mohali": "Punjab", "ludhiana": "Punjab", "amritsar": "Punjab", "jalandhar": "Punjab",
+    "bhubaneswar": "Odisha", "cuttack": "Odisha",
+    "visakhapatnam": "Andhra Pradesh", "vizag": "Andhra Pradesh", "vijayawada": "Andhra Pradesh",
+    "guntur": "Andhra Pradesh", "tirupati": "Andhra Pradesh",
+    "indore": "Madhya Pradesh", "bhopal": "Madhya Pradesh", "gwalior": "Madhya Pradesh", "jabalpur": "Madhya Pradesh",
+    "patna": "Bihar", "ranchi": "Jharkhand", "jamshedpur": "Jharkhand", "raipur": "Chhattisgarh",
+    "guwahati": "Assam", "dehradun": "Uttarakhand", "shimla": "Himachal Pradesh", "panaji": "Goa",
+    "srinagar": "Jammu and Kashmir", "jammu": "Jammu and Kashmir", "puducherry": "Puducherry",
+    "pondicherry": "Puducherry", "shillong": "Meghalaya", "imphal": "Manipur", "agartala": "Tripura",
+    "gangtok": "Sikkim",
+}
+_CITY_CANON = {"bangalore": "Bengaluru", "gurgaon": "Gurugram", "cochin": "Kochi", "trivandrum": "Thiruvananthapuram",
+               "calicut": "Kozhikode", "mysore": "Mysuru", "mangalore": "Mangaluru", "vizag": "Visakhapatnam",
+               "new delhi": "New Delhi", "pondicherry": "Puducherry"}
+
+_FOREIGN = re.compile(
+    r"\b(?:usa|united states|uk|united kingdom|canada|australia|uae|united arab emirates|dubai|abu dhabi|"
+    r"saudi|qatar|oman|kuwait|bahrain|singapore|malaysia|nepal|sri lanka|bangladesh|pakistan|"
+    r"new zealand|ireland|germany|philippines)\b",
+    re.I,
+)
+_REMOTE = re.compile(r"\b(?:remote|work from home|wfh|anywhere)\b", re.I)
+
+
+def parse_location(raw: str | None) -> tuple[str, str, bool, bool]:
+    """Split a location string into (city, state, is_india, is_remote).
+
+    is_india is False only when the text names a foreign place and no Indian one.
+    """
+    raw = (raw or "").strip()
+    low = raw.lower()
+    remote = bool(_REMOTE.search(raw))
+    parts = [p.strip() for p in re.split(r"[,/|;]", raw) if p.strip()]
+    parts = [p for p in parts if p.lower() not in ("india", "in", "ind")]
+    city, state = "", ""
+    for p in parts:
+        pl = p.lower()
+        if not state and pl in _STATE_BY_LOWER:
+            state = _STATE_BY_LOWER[pl]
+        elif not city and pl in CITY_STATE:
+            city = _CITY_CANON.get(pl, p.title() if p.isupper() or p.islower() else p)
+            state = state or CITY_STATE[pl]
+    if not city and parts and not _REMOTE.search(parts[0]) and parts[0].lower() not in _STATE_BY_LOWER:
+        city = parts[0]
+    if not state:  # a known city mentioned anywhere in the text
+        for c, s in CITY_STATE.items():
+            if re.search(rf"\b{re.escape(c)}\b", low):
+                state = s
+                city = city or _CITY_CANON.get(c, c.title())
+                break
+    indian = "india" in low or bool(state)
+    foreign = bool(_FOREIGN.search(raw))
+    is_india = indian or not foreign
+    return city, state, is_india, remote
+
+
+_TRACKING = {"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "refid", "trackingid",
+             "trk", "src", "sid", "from", "vjk", "advn", "ad", "jsa", "tk", "xkcb", "xpse", "xfps"}
+
+
+def canonical_url(url: str | None) -> str:
+    if not url:
+        return ""
+    try:
+        s = urlsplit(url.strip())
+    except ValueError:
+        return url.strip()
+    q = [(k, v) for k, v in parse_qsl(s.query, keep_blank_values=False) if k.lower() not in _TRACKING]
+    host = s.netloc.lower().removeprefix("www.")
+    host = re.sub(r"^[a-z]{2}\.linkedin\.com$", "linkedin.com", host)
+    return urlunsplit(("https", host, s.path.rstrip("/"), urlencode(q), ""))
+
+
+def _norm(text: str | None) -> str:
+    t = (text or "").lower()
+    t = re.sub(r"\b(?:pvt|private|ltd|limited|llp|inc|the|co)\b\.?", " ", t)
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
+def fingerprint(title: str, company: str | None, city: str | None) -> str:
+    """Same title + organisation + city = same posting, whichever site it came from."""
+    key = f"{_norm(title)}|{_norm(company)}|{_norm(city)}"
+    return hashlib.sha1(key.encode()).hexdigest()[:16]
