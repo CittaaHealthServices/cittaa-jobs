@@ -136,7 +136,10 @@ def wiki_website(http: Http, name: str, city_name: str) -> str | None:
     want = {w for w in re.findall(r"[a-z]+", name.lower()) if w not in _STOP and len(w) > 2}
     for hit in r.json().get("query", {}).get("search", []):
         got = set(re.findall(r"[a-z]+", hit["title"].lower()))
-        if not want or len(want & got) < max(1, len(want) - 1):
+        # every distinctive word of the school's name, and the article must be about a school
+        if not want or not want <= got or not re.search(
+                r"school|vidyalaya|vidyalayam|vidyashram|academy|mandir|convent|gurukul|college|institute|society|trust|centre|center",
+                hit["title"], re.I):
             continue
         pp = http.get("https://en.wikipedia.org/w/api.php", headers=h, params={
             "action": "query", "prop": "pageprops", "titles": hit["title"], "format": "json"}).json()
@@ -302,7 +305,8 @@ def read_instagram(http: Http, school: dict, today: date) -> list[dict]:
     return posts
 
 
-def read_boards(city: str, fetch: Callable, pause: Callable, listed: dict[str, dict]) -> tuple[list[dict], dict]:
+def read_boards(city: str, fetch: Callable, pause: Callable, listed: dict[str, dict],
+                hours: int = 48) -> tuple[list[dict], dict]:
     """Indeed / LinkedIn / Naukri searches in the city, keeping only school employers."""
     stats = {s: {"found": 0, "kept": 0, "failed_searches": 0, "errors": []} for s in BOARD_SITES}
     out = []
@@ -310,7 +314,7 @@ def read_boards(city: str, fetch: Callable, pause: Callable, listed: dict[str, d
         for role, cfg in ROLES.items():
             for term in cfg["terms"]:
                 rows, err, _ = _with_retries(lambda s, t, h: fetch(s, t, h, CITIES[city]["search"][s]),
-                                             site, term, 48, pause)
+                                             site, term, hours, pause)
                 st = stats[site]
                 st["found"] += len(rows)
                 if err:
@@ -451,7 +455,12 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
     # 4. job boards
     if not skip_boards:
         listed = {school_key(s["name"]): s for s in schools}
-        found, stats["boards"] = read_boards(city, board, pause, listed)
+        P = db.school_posts
+        with db.engine.connect() as conn:
+            have_board = conn.execute(select(P.c.id).where(P.c.city == city, P.c.source == "job_board")).first()
+        hours = 48 if have_board else 24 * 30  # until a city has job-board postings, look back a month
+        found, stats["boards"] = read_boards(city, board, pause, listed, hours)
+        stats["board_hours"] = hours
         posts += found
 
     finished = datetime.now(UTC)
