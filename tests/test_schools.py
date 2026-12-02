@@ -152,3 +152,22 @@ def test_real_list_is_well_formed():
     assert {r["city"] for r in rows} == set(CITIES)
     assert all(r["name"] and r["type"] in ("K-12", "International", "Special") for r in rows)
     assert len({(r["city"], r["name"].lower()) for r in rows}) == len(rows)
+
+
+def test_wikidata_website(fresh):
+    class WikiHttp(FakeHttp):
+        def get(self, url, params=None, headers=None, **kw):
+            if "wikipedia.org" in url and params.get("list") == "search":
+                return Resp(js={"query": {"search": [{"title": "Unrelated Place"}, {"title": "Found School (Pune)"}]}}, url=url)
+            if "wikipedia.org" in url:
+                return Resp(js={"query": {"pages": {"1": {"pageprops": {"wikibase_item": "Q1"}}}}}, url=url)
+            if "wikidata.org" in url:
+                return Resp(js={"claims": {"P856": [{"mainsnak": {"datavalue": {"value": "https://found-school.edu.in"}}}]}}, url=url)
+            return super().get(url, params=params, headers=headers, **kw)
+    http = WikiHttp()
+    schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
+    with db.engine.connect() as c:
+        f = c.execute(db.schools.select().where(db.schools.c.name == "Found School")).mappings().first()
+    assert f["website"] == "https://found-school.edu.in" and f["instagram"] == "found_ig"
+    assert not any("duckduckgo" in u and "official website" in (p or {}).get("q", "") and "Found School" in (p or {}).get("q", "")
+                   for u, p in http.calls)

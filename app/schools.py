@@ -122,6 +122,36 @@ def search_links(http: Http, query: str) -> list[str]:
     return out
 
 
+WIKI_UA = "CittaaJobsBot/1.0 (https://cittaa-jobs.up.railway.app; cittaagroups@gmail.com)"
+_STOP = {"the", "school", "high", "public", "international", "of", "and", "&", "senior", "secondary", "academy"}
+
+
+def wiki_website(http: Http, name: str, city_name: str) -> str | None:
+    """Official website from Wikidata (P856), via the school's English Wikipedia article."""
+    h = {"User-Agent": WIKI_UA}
+    r = http.get("https://en.wikipedia.org/w/api.php", headers=h, params={
+        "action": "query", "list": "search", "srsearch": f"{name} {city_name}", "srlimit": 3, "format": "json"})
+    if r.status_code != 200:
+        raise RuntimeError(f"wikipedia answered {r.status_code}")
+    want = {w for w in re.findall(r"[a-z]+", name.lower()) if w not in _STOP and len(w) > 2}
+    for hit in r.json().get("query", {}).get("search", []):
+        got = set(re.findall(r"[a-z]+", hit["title"].lower()))
+        if not want or len(want & got) < max(1, len(want) - 1):
+            continue
+        pp = http.get("https://en.wikipedia.org/w/api.php", headers=h, params={
+            "action": "query", "prop": "pageprops", "titles": hit["title"], "format": "json"}).json()
+        qid = next(iter(pp.get("query", {}).get("pages", {}).values()), {}).get("pageprops", {}).get("wikibase_item")
+        if not qid:
+            continue
+        ent = http.get("https://www.wikidata.org/w/api.php", headers=h, params={
+            "action": "wbgetclaims", "entity": qid, "property": "P856", "format": "json"}).json()
+        for c in ent.get("claims", {}).get("P856", []):
+            v = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+            if isinstance(v, str) and v.startswith("http"):
+                return v
+    return None
+
+
 def _instagram_from_links(links: list[str]) -> str | None:
     for l in links:
         m = re.match(r"https?://(?:www\.)?instagram\.com/([A-Za-z0-9_.]{2,30})/?(?:[?#].*)?$", l.strip())
@@ -145,6 +175,11 @@ def discover(http: Http, school: dict) -> dict:
     """Website, careers pages and Instagram handle for one school."""
     notes, city_name = [], CITIES[school["city"]]["name"]
     website = school.get("website")
+    if not website:
+        try:
+            website = wiki_website(http, school["name"], city_name)
+        except Exception as e:
+            notes.append(f"wikipedia lookup failed ({e})")
     if not website:
         try:
             for l in search_links(http, f'{school["name"]} {school["area"] or ""} {city_name} school official website'):
@@ -369,7 +404,8 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         d = s.get("discovered_at")
         if d is not None and d.tzinfo is None:
             d = d.replace(tzinfo=UTC)
-        if d and now - d < timedelta(days=REDISCOVER_DAYS):
+        wait = timedelta(days=REDISCOVER_DAYS if s.get("website") else 1)  # no website yet: try again nightly
+        if d and now - d < wait - timedelta(hours=2):
             continue
         found = discover(http, s)
         s.update(found)
