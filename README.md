@@ -20,9 +20,19 @@ posting from other sites (same link, or same title + organisation + city).
 Every run records how each site did. The page shows this at the top, so a site that
 blocked the scraper that night is visible instead of silently missing.
 
+## Sign-in
+
+Anyone with a Google account on `ALLOWED_DOMAINS` (default `cittaa.in`) can sign in. Sign-in is
+switched on as soon as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set on the `web` service;
+until then the site is open. The Google OAuth client (Web application) needs this redirect URI:
+`<PUBLIC_URL>/auth/google/callback`. Sessions last 30 days (`SESSION_DAYS`).
+
 ## Environment variables
 
 - `DATABASE_URL`: set by Railway from the Postgres service.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Google sign-in (web service).
+- `PUBLIC_URL`: the site's address, e.g. `https://cittaa-jobs.up.railway.app`.
+- `ALLOWED_DOMAINS`: comma-separated email domains allowed in (default `cittaa.in`).
 - `RUN_KEY`: secret for starting a run by hand:
   `curl -X POST "https://<site>/api/run?key=$RUN_KEY"` (add `&backfill=true` to refill 30 days).
 

@@ -37,7 +37,9 @@ function prep(j,today){
 
 async function load(){
   try{
-    const r=await fetch("/api/jobs",{cache:"no-store"});if(!r.ok)throw new Error(r.status);
+    const r=await fetch("/api/jobs",{cache:"no-store"});
+    if(r.status===401){location.href="/login?next=/";return}
+    if(!r.ok)throw new Error(r.status);
     const d=await r.json();LATEST=d.latest_run;RUNNING=d.running;
     const today=istDay(new Date());
     JOBS=d.jobs.map(j=>prep(j,today)).sort((a,b)=>(b.isNew-a.isNew)||a.days-b.days||(b.first_seen>a.first_seen?1:-1));
@@ -179,4 +181,8 @@ $("csv").onclick=()=>{
   a.download=`cittaa-jobs-${istDay(new Date())}.csv`;document.body.appendChild(a);a.click();a.remove();
 };
 load();
+fetch("/api/me",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(m=>{
+  if(!m||!m.email)return;const w=$("who");
+  w.innerHTML=`<span class="nm">${esc(m.name||m.email)}</span><a href="/logout">Sign out</a>`;w.hidden=false;
+}).catch(()=>{});
 })();

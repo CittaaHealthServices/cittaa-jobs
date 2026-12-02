@@ -27,6 +27,10 @@ header{position:sticky;top:0;z-index:5;background:#fff;box-shadow:inset 0 3px 0 
 .brand .sep{width:1px;height:22px;background:var(--co-line)}
 .brand .app{font-size:14px;font-weight:500;letter-spacing:3.92px;text-transform:uppercase}
 .hdr-right{display:flex;align-items:center;gap:18px;font-size:14px;color:var(--co-muted)}
+#who{display:flex;align-items:center;gap:14px;border-left:1px solid var(--co-line);padding-left:18px}
+#who .nm{color:var(--co-ink)}
+#who a{color:var(--co-ink);text-decoration:none}
+#who a:hover{color:var(--co-purple)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--co-teal);margin-right:6px;vertical-align:1px}
 /* layout */
 .wrap{display:grid;grid-template-columns:250px 1fr;gap:30px;padding:28px 32px 60px 24px;max-width:1480px;margin:0 auto}
@@ -110,13 +114,13 @@ select.input{width:auto;min-width:180px;padding-right:30px;cursor:pointer}
 .tabs{gap:18px;overflow-x:auto}.tabs button{flex:none}
 .card{grid-template-columns:minmax(0,1fr);padding:14px}.side{align-items:flex-start;text-align:left;flex-direction:row;flex-wrap:wrap;align-items:center}
 .acts{width:100%}.acts .btn{flex:1;justify-content:center}select.input{flex:1 1 160px}
-header{padding:0 16px}.hdr-right .lbl{display:none}}
+header{padding:0 16px}.hdr-right .lbl,#who .nm{display:none}#who{padding-left:12px}}
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><span class="logo">Cittaa</span><span class="sep"></span><span class="app">Jobs</span></div>
-  <div class="hdr-right"><span><span class="dot"></span><span class="lbl">Last updated </span><b id="lastRun" style="color:var(--co-ink);font-weight:500">…</b></span></div>
+  <div class="hdr-right"><span><span class="dot"></span><span class="lbl">Last updated </span><b id="lastRun" style="color:var(--co-ink);font-weight:500">…</b></span><span id="who" hidden></span></div>
 </header>
 <div class="wrap">
   <aside>

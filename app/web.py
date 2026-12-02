@@ -11,12 +11,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+import urllib.parse
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, or_, select
 
-from . import collect, db
+from . import auth, collect, db
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 UTC = timezone.utc
@@ -38,6 +40,77 @@ for _noisy in ("JobSpy", "jobspy", "urllib3", "httpx"):
 
 app = FastAPI(title="Cittaa Jobs", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+IS_HTTPS = os.environ.get("RAILWAY_ENVIRONMENT") is not None or os.environ.get("PUBLIC_URL", "").startswith("https")
+OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico"}
+
+
+@app.middleware("http")
+async def require_sign_in(request: Request, call_next):
+    path = request.url.path
+    if not auth.enabled() or path in OPEN_PATHS or path.startswith("/static/"):
+        return await call_next(request)
+    user = auth.current_user(request)
+    if user is None:
+        if path.startswith("/api/"):
+            return JSONResponse({"error": "Sign in first"}, status_code=401)
+        nxt = path + (("?" + request.url.query) if request.url.query else "")
+        return RedirectResponse("/login?next=" + urllib.parse.quote(nxt), status_code=303)
+    request.state.user = user
+    return await call_next(request)
+
+
+@app.get("/login")
+def login_page(request: Request):
+    if auth.enabled() and auth.current_user(request):
+        return RedirectResponse(auth.safe_next(request.query_params.get("next")), status_code=303)
+    return FileResponse(STATIC / "login.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/auth/google")
+def google_start(request: Request, next: str = "/"):
+    if not auth.enabled():
+        return RedirectResponse("/login?error=" + urllib.parse.quote("Google sign-in isn't set up yet."), status_code=303)
+    state = secrets.token_urlsafe(24)
+    resp = RedirectResponse(auth.google_redirect(request, state), status_code=303)
+    resp.set_cookie(auth.STATE_COOKIE, auth.sign({"s": state, "next": auth.safe_next(next), "exp": int(time.time()) + 600}),
+                    max_age=600, httponly=True, secure=IS_HTTPS, samesite="lax")
+    return resp
+
+
+@app.get("/auth/google/callback")
+def google_done(request: Request, code: str = "", state: str = "", error: str = ""):
+    def fail(msg):
+        r = RedirectResponse("/login?error=" + urllib.parse.quote(msg), status_code=303)
+        r.delete_cookie(auth.STATE_COOKIE)
+        return r
+    if error:
+        return fail("Google sign-in was cancelled.")
+    st = auth.unsign(request.cookies.get(auth.STATE_COOKIE))
+    if not st or not code or not secrets.compare_digest(str(st.get("s", "")), state):
+        return fail("That sign-in took too long or came from another tab. Try again.")
+    user, err = auth.finish_google(request, code)
+    if err:
+        log.info("Sign-in refused: %s", err)
+        return fail(err)
+    log.info("Signed in: %s", user["email"])
+    resp = RedirectResponse(auth.safe_next(st.get("next")), status_code=303)
+    resp.delete_cookie(auth.STATE_COOKIE)
+    resp.set_cookie(auth.COOKIE, auth.session_cookie(user["email"], user["name"]), max_age=auth.SESSION_DAYS * 86400,
+                    httponly=True, secure=IS_HTTPS, samesite="lax")
+    return resp
+
+
+@app.get("/logout")
+def logout():
+    resp = RedirectResponse("/login?signed_out=1", status_code=303)
+    resp.delete_cookie(auth.COOKIE)
+    return resp
+
+
+@app.get("/api/me")
+def me(request: Request):
+    u = getattr(request.state, "user", None)
+    return {"auth": auth.enabled(), "email": u and u["email"], "name": u and u.get("name")}
 log = logging.getLogger("web")
 _cache: dict = {"at": 0.0, "body": None}
 _run_lock = threading.Lock()

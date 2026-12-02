@@ -199,3 +199,103 @@ def test_web_api():
         assert client.get("/static/app.js").status_code == 200
         assert client.get("/healthz").json() == {"ok": True}
         assert client.post("/api/run?key=wrong").status_code == 403
+
+
+# ---------- sign-in ----------
+@pytest.fixture
+def client(monkeypatch):
+    reset_db()
+    from fastapi.testclient import TestClient
+    from app import auth, web
+    auth._secret_cache = None
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "csecret")
+    monkeypatch.setenv("PUBLIC_URL", "https://jobs.test")
+    web._cache["body"] = None
+    with TestClient(web.app, base_url="https://jobs.test") as c:
+        yield c, auth, monkeypatch
+
+
+def _google(auth, monkeypatch, email, verified=True):
+    monkeypatch.setattr(auth, "_post_form", lambda url, data: {"access_token": "at"} if data["code"] == "good" else {})
+    monkeypatch.setattr(auth, "_get_json", lambda url, tok: {"email": email, "email_verified": verified, "name": "Test Person"})
+
+
+def _start(c, nxt="/"):
+    r = c.get("/auth/google", params={"next": nxt}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("https://accounts.google.com/")
+    loc = r.headers["location"]
+    assert "hd=cittaa.in" in loc and "redirect_uri=https%3A%2F%2Fjobs.test%2Fauth%2Fgoogle%2Fcallback" in loc
+    from urllib.parse import parse_qs, urlsplit
+    return parse_qs(urlsplit(loc).query)["state"][0]
+
+
+def test_everything_needs_sign_in(client):
+    c, auth, mp = client
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login?next=")
+    assert c.get("/api/jobs").status_code == 401
+    assert c.get("/login").status_code == 200
+    assert c.get("/healthz").status_code == 200
+    assert c.get("/static/login.html").status_code == 200
+    assert c.post("/api/run?key=wrong").status_code == 403  # still guarded by its own key
+
+
+def test_cittaa_account_signs_in_and_out(client):
+    c, auth, mp = client
+    _google(auth, mp, "Someone@cittaa.in")
+    state = _start(c, "/?x=1")
+    r = c.get("/auth/google/callback", params={"code": "good", "state": state}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/?x=1"
+    assert auth.COOKIE in r.cookies or auth.COOKIE in c.cookies
+    assert c.get("/api/jobs").status_code == 200
+    assert c.get("/api/me").json()["email"] == "someone@cittaa.in"
+    assert c.get("/", follow_redirects=False).status_code == 200
+    c.get("/logout", follow_redirects=False)
+    c.cookies.clear()
+    assert c.get("/api/jobs").status_code == 401
+
+
+def test_other_domains_and_bad_states_refused(client):
+    c, auth, mp = client
+    _google(auth, mp, "someone@gmail.com")
+    state = _start(c)
+    r = c.get("/auth/google/callback", params={"code": "good", "state": state}, follow_redirects=False)
+    assert "/login?error=" in r.headers["location"] and "cittaa.in" in r.headers["location"]
+    assert c.get("/api/jobs").status_code == 401
+
+    _google(auth, mp, "someone@cittaa.in", verified=False)
+    state = _start(c)
+    r = c.get("/auth/google/callback", params={"code": "good", "state": state}, follow_redirects=False)
+    assert "error=" in r.headers["location"]
+
+    _google(auth, mp, "someone@cittaa.in")
+    _start(c)
+    r = c.get("/auth/google/callback", params={"code": "good", "state": "forged"}, follow_redirects=False)
+    assert "error=" in r.headers["location"]
+    assert c.get("/api/jobs").status_code == 401
+
+    c.cookies.set(auth.COOKIE, "eyJlbWFpbCI6ImFAY2l0dGFhLmluIiwiZXhwIjo5OTk5OTk5OTk5fQ.forged")
+    assert c.get("/api/jobs").status_code == 401
+
+
+def test_session_helpers():
+    from app import auth
+    auth._secret_cache = None
+    db.init()
+    tok = auth.session_cookie("a@cittaa.in", "A")
+    assert auth.unsign(tok)["email"] == "a@cittaa.in"
+    assert auth.unsign(tok[:-2] + "xx") is None
+    expired = auth.sign({"email": "a@cittaa.in", "exp": 1})
+    assert auth.unsign(expired) is None
+    assert auth.safe_next("//evil.com") == "/" and auth.safe_next("https://evil.com") == "/"
+    assert auth.safe_next("/x?y=1") == "/x?y=1"
+
+
+def test_site_open_when_google_not_set_up(monkeypatch):
+    reset_db()
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    from fastapi.testclient import TestClient
+    from app import web
+    with TestClient(web.app) as c:
+        assert c.get("/api/jobs").status_code == 200

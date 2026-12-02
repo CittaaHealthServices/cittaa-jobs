@@ -65,5 +65,12 @@ runs = Table(
 )
 
 
+settings = Table(  # small key/value store, e.g. the key that signs sign-in cookies
+    "settings", meta,
+    Column("key", String(64), primary_key=True),
+    Column("value", Text, nullable=False),
+)
+
+
 def init() -> None:
     meta.create_all(engine)

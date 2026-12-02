@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign in · Cittaa Jobs</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
+<style>
+:root{--co-purple:#5d468e;--co-purple-deep:#4a3772;--co-purple-soft:#efebf7;--co-bg:#f6f3ef;--co-ink:#34393d;--co-muted:#6a7075;--co-line:#e3dcd3;--co-salmon-soft:#fde9e2}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--co-bg);color:var(--co-ink);font:15px/1.5 Satoshi,Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  display:flex;flex-direction:column;box-shadow:inset 0 3px 0 0 var(--co-purple)}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.card{background:#fff;border:1px solid var(--co-line);border-radius:16px;padding:36px 32px 30px;width:100%;max-width:400px;text-align:center}
+.brand{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:26px}
+.logo{font-family:"Kaushan Script",cursive;color:var(--co-purple);font-size:30px;letter-spacing:.3px}
+.sep{width:1px;height:24px;background:var(--co-line)}
+.app{font-size:14px;font-weight:500;letter-spacing:3.92px;text-transform:uppercase}
+h1{font-size:20px;font-weight:500;margin:0 0 6px}
+p{color:var(--co-muted);margin:0 0 22px;font-size:14.5px}
+.g{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:46px;border-radius:10px;border:1px solid var(--co-purple);
+  background:var(--co-purple);color:#fff;font-size:15px;font-weight:500;text-decoration:none;cursor:pointer}
+.g:hover{background:var(--co-purple-deep)}
+.g:focus-visible{outline:3px solid #9c8ac8;outline-offset:2px}
+.g svg{background:#fff;border-radius:50%;padding:3px;width:24px;height:24px;flex:none}
+.msg{border-radius:10px;padding:10px 12px;font-size:14px;margin:0 0 16px;text-align:left}
+.msg.err{background:var(--co-salmon-soft);color:#9a4a35}
+.msg.info{background:var(--co-purple-soft);color:var(--co-purple-deep)}
+.foot{font-size:12.5px;color:var(--co-muted);margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <div class="brand"><span class="logo">Cittaa</span><span class="sep"></span><span class="app">Jobs</span></div>
+    <h1>Sign in</h1>
+    <p>Job postings for psychologists, special educators and therapists across India.</p>
+    <div id="msg" hidden></div>
+    <a class="g" id="google" href="/auth/google">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+      Continue with Google
+    </a>
+    <div class="foot">Use your @cittaa.in account.</div>
+  </div>
+</main>
+<script>
+{
+  const q = new URLSearchParams(location.search);
+  const msg = document.getElementById("msg");
+  const show = (text, kind) => { msg.textContent = text; msg.className = "msg " + kind; msg.hidden = false; };
+  if (q.get("error")) show(q.get("error"), "err");
+  else if (q.get("signed_out")) show("You're signed out.", "info");
+  const next = q.get("next");
+  if (next && next.startsWith("/") && !next.startsWith("//")) document.getElementById("google").href = "/auth/google?next=" + encodeURIComponent(next);
+}
+</script>
+</body>
+</html>
