@@ -211,3 +211,31 @@ def test_instagram_off_by_default(fresh, monkeypatch):
     s = schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
     assert not any("instagram.com/api" in u for u, _ in http.calls)
     assert s["instagram"]["enabled"] is False and not s["instagram"]["blocked"]
+
+
+def test_repeat_vacancies_bios_and_student_career_pages(fresh, tmp_path, monkeypatch):
+    csv = tmp_path / "s3.csv"
+    csv.write_text("city,name,area,type,website\ndelhi,DPS Test,Mathura Road,K-12,dps.test\n")
+    monkeypatch.setattr(schools, "DATA", csv)
+
+    class DpsHttp(FakeHttp):
+        def get(self, url, params=None, headers=None, **kw):
+            if url == "https://dps.test":
+                return Resp(url="https://dps.test/", text='<a href="/vacancy.php">Vacancy</a>'
+                            '<a href="/career-placements.php">Careers</a><a href="/career-counselling.php">Career Counselling</a>'
+                            '<a href="/team">Join our team</a>')
+            if url in ("https://dps.test/vacancy.php", "https://dps.test/career-placements.php"):
+                return Resp(url=url, text="<h3>Senior School Special Educator</h3>")
+            if url == "https://dps.test/career-counselling.php":
+                return Resp(url=url, text="<h3>Meet our Counselling Psychologist</h3>")
+            if url == "https://dps.test/team":
+                return Resp(url=url, text="<p>Hi, I'm Dr. Asha, a psychologist with ten years in schools.</p>"
+                            "<p>My journey as a speech therapist began in 2010.</p>")
+            return super().get(url, params=params, headers=headers, **kw)
+
+    schools.run("delhi", http=DpsHttp(), board=lambda *a: [], pause=lambda _: None)
+    with db.engine.connect() as c:
+        posts = [p for p in c.execute(db.school_posts.select()).mappings() if p["source"] == "careers"]
+        urls = json.loads(c.execute(db.schools.select()).mappings().first()["careers_urls"])
+    assert not any("counselling" in u for u in urls)
+    assert [(p["role"], p["title"]) for p in posts] == [("Special Educator", "Senior School Special Educator")]

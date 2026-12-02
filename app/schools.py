@@ -42,6 +42,10 @@ INSTAGRAM_DAYS = 60          # hiring posts older than this are ignored
 BOARD_SITES = ["indeed", "linkedin", "naukri"]
 CAREERS_WORDS = re.compile(r"career|job|vacanc|recruit|opening|join[\s_-]*us|join[\s_-]*our|work[\s_-]*with[\s_-]*us|"
                            r"faculty[\s_-]*position|employment|hiring|we[\s_-]*are[\s_-]*hiring", re.I)
+# links that mention careers but are for students or alumni, not staff vacancies
+NOT_CAREERS = re.compile(r"counsel|guidance|placement|alumni|admission|student|college[\s_-]*fair|career[\s_-]*(?:fair|day|week|talk)", re.I)
+# a mention that is somebody describing themselves, not a vacancy
+_BIO_RX = re.compile(r"^(?:hi\b|hello\b)|\bI(?:'m| am| have|'ve)\b|\bmy (?:journey|name|experience|passion|role)\b|^with an? (?:masters?|degree|bachelor)", re.I)
 CAREERS_PATHS = ["/careers", "/career", "/jobs", "/join-us", "/work-with-us", "/vacancies", "/recruitment"]
 SKIP_DOMAINS = re.compile(r"(?:facebook|instagram|linkedin|twitter|x\.com|youtube|wikipedia|justdial|sulekha|"
                           r"edustoke|schoolmykids|ezyschooling|yellowslate|skoodle|uniapply|indiaschoolsdirectory|"
@@ -205,6 +209,7 @@ def discover(http: Http, school: dict) -> dict:
                 dom = _domain(base)
                 for href, text in links:
                     if (CAREERS_WORDS.search(text) or CAREERS_WORDS.search(urllib.parse.urlsplit(href).path)) \
+                            and not NOT_CAREERS.search(text + " " + urllib.parse.urlsplit(href).path) \
                             and (_domain(href) == dom or _domain(href).endswith("." + dom) or re.search(
                                 r"zohorecruit|keka|darwinbox|freshteam|greenhouse|lever|workable|recruitee|teachmint", href)):
                         if href not in careers:
@@ -244,8 +249,10 @@ def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
     the fullest mention as the details. Ids depend on the page, not the school, so two listed
     schools sharing one website produce one post."""
     from bs4 import BeautifulSoup
-    posts, err, seen_pages = [], None, set()
+    posts, err, seen_pages, seen_roles = [], None, set(), set()
     for page in json.loads(school.get("careers_urls") or "[]"):
+        if NOT_CAREERS.search(urllib.parse.urlsplit(page).path):
+            continue
         try:
             r = http.get(page)
             if r.status_code >= 400:
@@ -266,13 +273,16 @@ def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
             if el.find(["h1", "h2", "h3", "h4", "li", "p", "td", "div"]):
                 continue  # use the innermost blocks only
             text = " ".join(el.get_text(" ").split())
-            if not (4 <= len(text) <= 400):
+            if not (4 <= len(text) <= 400) or _BIO_RX.search(text):
                 continue
             for role in roles_in_text(text):
                 a = el if el.name == "a" else el.find_parent("a")
                 link = urllib.parse.urljoin(r.url, a["href"]) if a is not None and a.get("href") else None
                 found.setdefault(role, []).append((text, _HEADING_TAGS[el.name], link))
         for role, mentions in found.items():
+            if role in seen_roles:
+                continue  # the same vacancy is often repeated on several of a school's pages
+            seen_roles.add(role)
             # title: a short, heading-like mention; details: the longest mention that adds something
             title = min(mentions, key=lambda m: (len(m[0]) > 90, m[1], len(m[0])))
             detail = max(mentions, key=lambda m: len(m[0]))
@@ -496,7 +506,7 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
     finished = datetime.now(UTC)
     with db.engine.begin() as conn:
         T, P = db.settings, db.school_posts
-        flag = f"careers_v2:{city}"
+        flag = f"careers_v3:{city}"
         if not conn.execute(select(T.c.value).where(T.c.key == flag)).first():
             conn.execute(P.delete().where(P.c.city == city, P.c.source == "careers"))
             conn.execute(T.insert().values(key=flag, value="1"))
