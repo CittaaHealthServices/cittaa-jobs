@@ -382,12 +382,9 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
     now = datetime.now(UTC)
     R = db.city_runs
     with db.engine.begin() as conn:
-        for a in conn.execute(select(R).where(R.c.city == city, R.c.status == "running")).mappings().all():
-            started = a["started_at"] if a["started_at"].tzinfo else a["started_at"].replace(tzinfo=UTC)
-            if now - started < timedelta(hours=3):
-                log.info("A %s run is still going; not starting another.", city)
-                return {"skipped": True}
-            conn.execute(R.update().where(R.c.id == a["id"]).values(status="failed", finished_at=now))
+        # Railway never starts a city's cron while its last run is going, so a leftover "running" row
+        # means that run was stopped (e.g. by a redeploy): close it out.
+        conn.execute(R.update().where(R.c.city == city, R.c.status == "running").values(status="failed", finished_at=now))
         first = not conn.execute(select(R.c.id).where(R.c.city == city, R.c.status != "running")).first()
         run_id = conn.execute(R.insert().values(city=city, started_at=now, status="running", first=first)).inserted_primary_key[0]
 
