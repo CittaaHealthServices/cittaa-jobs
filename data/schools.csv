@@ -94,7 +94,7 @@ delhi,The Sanskaar Valley School,Gurugram,K-12,https://sanskaarvalley.org/
 delhi,Tamana Special School,Vasant Vihar,Special,https://tamana.ngo/
 delhi,Action for Autism Open Door School,Jasola,Special,autism-india.org
 delhi,Amar Jyoti School,Karkardooma,Special,https://amarjyotirehab.org/
-delhi,Muskaan,Paschim Vihar,Special,
+delhi,Muskaan,Paschim Vihar,Special,https://www.muskaan-paepid.org/
 delhi,Spastics Society of Northern India,Lodhi Road,Special,
 bengaluru,The International School Bangalore,Whitefield,International,tisb.org
 bengaluru,Bishop Cotton Boys' School,Richmond Town,K-12,https://bishopcottonboysschool.edu.in/
@@ -134,42 +134,42 @@ bengaluru,CMR National Public School,HRBR Layout,K-12,https://nps.cmr.ac.in/
 bengaluru,Jain International Residential School,Kanakapura,International,https://www.jirs.ac.in/
 bengaluru,Bangalore International School,Hennur,International,https://bangaloreinternationalschool.org/
 bengaluru,Ryan International School,Kundalahalli,K-12,ryangroup.org
-bengaluru,Legacy School,Kalyan Nagar,K-12,
-bengaluru,Mitra Academy,Malleshwaram,K-12,
-bengaluru,Deens Academy,Whitefield,K-12,
+bengaluru,Legacy School,Kalyan Nagar,K-12,https://lsb.edu.in/
+bengaluru,Mitra Academy,Malleshwaram,K-12,https://mitraacademy.in/
+bengaluru,Deens Academy,Whitefield,K-12,https://www.deensacademy.com/
 bengaluru,Vagdevi Vilas School,Marathahalli,K-12,https://www.vvi.edu.in/
 bengaluru,Orchids The International School,Bannerghatta Road,K-12,https://orchids.letseduvate.com/
 bengaluru,New Horizon Public School,Indiranagar,K-12,
 bengaluru,Christ Academy,Kothanur,K-12,
-bengaluru,The Valley School,Kanakapura Road,K-12,
-bengaluru,Spastics Society of Karnataka,Indiranagar,Special,
-bengaluru,Com DEALL,Cooke Town,Special,
+bengaluru,The Valley School,Kanakapura Road,K-12,https://www.thevalleyschool.info/
+bengaluru,Spastics Society of Karnataka,Indiranagar,Special,https://www.spasticssocietyofkarnataka.org/
+bengaluru,Com DEALL,Cooke Town,Special,https://comdeall.org/
 bengaluru,Bubbles Centre for Autism,Banaswadi,Special,
-bengaluru,Sristi Special Academy,RT Nagar,Special,
+bengaluru,Sristi Special Academy,RT Nagar,Special,https://shristispecialacademy.com/
 hyderabad,Chirec International School,Kondapur,International,chirec.ac.in
 hyderabad,Oakridge International School Gachibowli,Gachibowli,International,oakridge.in
-hyderabad,International School of Hyderabad,Patancheru,International,
-hyderabad,Hyderabad Public School,Begumpet,K-12,
-hyderabad,Delhi Public School Nacharam,Nacharam,K-12,
+hyderabad,International School of Hyderabad,Patancheru,International,https://www.ishyd.org/
+hyderabad,Hyderabad Public School,Begumpet,K-12,https://www.hpsbegumpet.org.in/
+hyderabad,Delhi Public School Nacharam,Nacharam,K-12,https://www.dpsnacharam.in/
 hyderabad,Delhi Public School Khajaguda,Khajaguda,K-12,
 hyderabad,Glendale Academy,Sun City,K-12,https://glendaleschool.org/in/
 hyderabad,Johnson Grammar School,Habsiguda,K-12,
-hyderabad,Meridian School,Banjara Hills,K-12,
+hyderabad,Meridian School,Banjara Hills,K-12,https://www.meridianschool.in/
 hyderabad,Gitanjali School,Begumpet,K-12,http://gitanjalischools.com/
-hyderabad,Silver Oaks International School,Bachupally,International,
+hyderabad,Silver Oaks International School,Bachupally,International,https://www.silveroaks.co.in/
 hyderabad,Sreenidhi International School,Moinabad,International,https://sis.edu.in/
 hyderabad,Indus International School Hyderabad,Shankarpally,International,indusschool.com
-hyderabad,Global Edge School,Madhapur,K-12,
+hyderabad,Global Edge School,Madhapur,K-12,https://www.globaledgeschool.com/
 hyderabad,Phoenix Greens School,Kokapet,International,https://www.phoenixgreens.com/
-hyderabad,Rockwell International School,Kokapet,International,
-hyderabad,Sancta Maria International School,Gachibowli,International,
+hyderabad,Rockwell International School,Kokapet,International,https://rockwellinternationalschool.com/
+hyderabad,Sancta Maria International School,Gachibowli,International,https://www.sanctamaria.in/
 hyderabad,Vikas The Concept School,Bachupally,K-12,https://www.vikasconcept.com/
-hyderabad,Kennedy High The Global School,Bachupally,K-12,
+hyderabad,Kennedy High The Global School,Bachupally,K-12,https://www.kennedyglobalschool.edu.in/
 hyderabad,Oakridge International School Bachupally,Bachupally,International,oakridge.in
 hyderabad,Delhi Public School Mahendra Hills,Mahendra Hills,K-12,
 hyderabad,The Gaudium School,Nanakramguda,International,
 hyderabad,Manthan International School,Gachibowli,International,https://www.manthanschool.org/
-hyderabad,Nasr School,Khairatabad,K-12,
+hyderabad,Nasr School,Khairatabad,K-12,https://nasrschool.in/
 hyderabad,St. Ann's High School,Secunderabad,K-12,
 hyderabad,St. Paul's High School,Hyderguda,K-12,
 hyderabad,Little Flower High School,Abids,K-12,
@@ -227,7 +227,7 @@ chennai,Chettinad Hari Shree Vidyalayam,R.A. Puram,K-12,https://www.harishree.or
 chennai,PSBB Millennium School,Gerugambakkam,K-12,psbbschools.ac.in
 chennai,Sri Kumaran Public School,Ramapuram,K-12,https://www.srikumaranschools.in/cbse/
 chennai,National Public School Gopalapuram,Gopalapuram,K-12,
-chennai,Mahindra World School,Chengalpattu,K-12,
+chennai,Mahindra World School,Chengalpattu,K-12,https://www.mahindraworldschool.com/
 chennai,The Hindu Senior Secondary School,Indira Nagar,K-12,
 chennai,Sishya OMR School,Thaiyur,K-12,
 chennai,Asan Memorial Senior Secondary School,Egmore,K-12,https://www.asaneducation.com/
@@ -400,7 +400,7 @@ delhi,Springdales School Dhaula Kuan,Dhaula Kuan,K-12,
 delhi,The Shri Ram School Moulsari,Gurugram,K-12,tsrs.org
 delhi,The Heritage School Gurgaon,Gurugram,K-12,
 delhi,Pathways School Noida,Noida,International,
-delhi,Pathways School Gurgaon,Gurugram,International,
+delhi,Pathways School Gurgaon,Gurugram,International,https://www.pathwaysgurgaon.edu.in/
 delhi,Shiv Nadar School Gurgaon,Gurugram,K-12,shivnadarschool.edu.in
 delhi,Shiv Nadar School Faridabad,Faridabad,K-12,shivnadarschool.edu.in
 delhi,Lotus Valley International School Gurgaon,Gurugram,K-12,
@@ -499,7 +499,7 @@ chennai,Velammal Matriculation School Mogappair,Mogappair,K-12,velammal.edu.in
 chennai,Chinmaya Vidyalaya Kilpauk,Kilpauk,K-12,
 chennai,Chinmaya Vidyalaya Virugambakkam,Virugambakkam,K-12,
 chennai,St. Bede's Anglo Indian Higher Secondary School,Santhome,K-12,
-chennai,Vana Vani Matriculation Higher Secondary School,IIT Madras Campus,K-12,
+chennai,Vana Vani Matriculation Higher Secondary School,IIT Madras Campus,K-12,https://vanavani.iitm.ac.in/
 chennai,DAV Public School Velachery,Velachery,K-12,
 chennai,Velammal Vidyalaya Anna Nagar,Anna Nagar,K-12,velammal.edu.in
 chennai,Gill Adarsh Matriculation Higher Secondary School,Royapettah,K-12,
@@ -518,7 +518,7 @@ pune,The Infinity School,Pune,K-12,
 pune,SERI International School,Pune,International,
 pune,The Keystone Ankuram,Pune,K-12,
 pune,First School,Pimpri Chinchwad,K-12,
-pune,Vishwashanti Gurukul World School,Loni Kalbhor,International,
+pune,Vishwashanti Gurukul World School,Loni Kalbhor,International,https://mitvgschools.edu.in/
 pune,DAV Public School Pune,Aundh,K-12,
 pune,Air Force School Pune,Pune,K-12,
 pune,BK Birla Centre for Education,Pune,K-12,
