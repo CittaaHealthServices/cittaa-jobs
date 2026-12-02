@@ -54,11 +54,11 @@ class FakeHttp:
                 return Resp(status=401, url=url)
             u = params["username"]
             posts = [
-                {"node": {"shortcode": "AAA", "taken_at_timestamp": NOW_TS - 86400,
+                {"node": {"shortcode": u + "AAA", "taken_at_timestamp": NOW_TS - 86400,
                           "edge_media_to_caption": {"edges": [{"node": {"text": "We are hiring! Occupational Therapist and Speech Therapist. Send your resume."}}]}}},
-                {"node": {"shortcode": "BBB", "taken_at_timestamp": NOW_TS - 86400,
+                {"node": {"shortcode": u + "BBB", "taken_at_timestamp": NOW_TS - 86400,
                           "edge_media_to_caption": {"edges": [{"node": {"text": "Annual day with our speech therapist guests"}}]}}},
-                {"node": {"shortcode": "OLD", "taken_at_timestamp": NOW_TS - 200 * 86400,
+                {"node": {"shortcode": u + "OLD", "taken_at_timestamp": NOW_TS - 200 * 86400,
                           "edge_media_to_caption": {"edges": [{"node": {"text": "Hiring Psychologist"}}]}}},
             ]
             return Resp(js={"data": {"user": {"username": u, "edge_owner_to_timeline_media": {"edges": posts}}}}, url=url)
@@ -171,3 +171,33 @@ def test_wikidata_website(fresh):
     assert f["website"] == "https://found-school.edu.in" and f["instagram"] == "found_ig"
     assert not any("duckduckgo" in u and "official website" in (p or {}).get("q", "") and "Found School" in (p or {}).get("q", "")
                    for u, p in http.calls)
+
+
+def test_careers_page_gives_one_post_per_role_and_shared_sites_merge(fresh, tmp_path, monkeypatch):
+    csv = tmp_path / "s2.csv"
+    csv.write_text("city,name,area,type,website\n"
+                   "pune,Gateway Pune,Baner,Special,gw.org\n"
+                   "pune,Gateway Pune Junior,Baner,Special,gw.org\n")
+    monkeypatch.setattr(schools, "DATA", csv)
+
+    class GwHttp(FakeHttp):
+        def get(self, url, params=None, headers=None, **kw):
+            if url == "https://gw.org":
+                return Resp(text='<a href="/careers">Careers</a>', url="https://gw.org/")
+            if url == "https://gw.org/careers":
+                return Resp(url=url, text="<h3>Speech and Language Therapist</h3>"
+                            "<p>Job Description: At Gateway, speech and language therapists work with children...</p>"
+                            "<p>Positions: Subject Teachers, Special Educators, Speech Therapists, Occupational Therapists</p>")
+            return super().get(url, params=params, headers=headers, **kw)
+
+    schools.run("pune", http=GwHttp(), board=lambda *a: [], pause=lambda _: None)
+    with db.engine.connect() as c:
+        posts = [p for p in c.execute(db.school_posts.select()).mappings() if p["source"] == "careers"]
+    by_role = {}
+    for p in posts:
+        by_role.setdefault(p["role"], []).append(p)
+    assert set(by_role) == {"Speech Therapist", "Special Educator", "Occupational Therapist"}
+    assert all(len(v) == 1 for v in by_role.values())                  # one card per role
+    st = by_role["Speech Therapist"][0]
+    assert st["title"] == "Speech and Language Therapist"               # the heading, not the paragraph
+    assert st["school_name"] == "Gateway Pune / Gateway Pune Junior"    # shared site shown once

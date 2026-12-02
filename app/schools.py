@@ -236,10 +236,15 @@ def discover(http: Http, school: dict) -> dict:
 
 
 # ---------- reading sources ----------
+_HEADING_TAGS = {"h1": 0, "h2": 0, "h3": 0, "h4": 1, "h5": 1, "a": 2, "strong": 2, "li": 3, "td": 3, "span": 4, "p": 5, "div": 6}
+
+
 def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
-    """Role mentions on the school's careers pages, one post per role per distinct line."""
+    """One post per role per careers page: the most title-like mention as the title,
+    the fullest mention as the details. Ids depend on the page, not the school, so two listed
+    schools sharing one website produce one post."""
     from bs4 import BeautifulSoup
-    posts, err = [], None
+    posts, err, seen_pages = [], None, set()
     for page in json.loads(school.get("careers_urls") or "[]"):
         try:
             r = http.get(page)
@@ -249,10 +254,15 @@ def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
         except Exception as e:
             err = f"{page}: {type(e).__name__}"
             continue
+        page_key = canonical_url(r.url)
+        if page_key in seen_pages:
+            continue
+        seen_pages.add(page_key)
         soup = BeautifulSoup(r.text, "html.parser")
         for t in soup(["script", "style", "noscript", "nav", "footer", "header"]):
             t.decompose()
-        for el in soup.find_all(["h1", "h2", "h3", "h4", "h5", "li", "p", "td", "a", "strong", "span", "div"]):
+        found: dict[str, list] = {}
+        for el in soup.find_all(list(_HEADING_TAGS)):
             if el.find(["h1", "h2", "h3", "h4", "li", "p", "td", "div"]):
                 continue  # use the innermost blocks only
             text = " ".join(el.get_text(" ").split())
@@ -260,12 +270,18 @@ def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
                 continue
             for role in roles_in_text(text):
                 a = el if el.name == "a" else el.find_parent("a")
-                link = urllib.parse.urljoin(r.url, a["href"]) if a is not None and a.get("href") else r.url
-                posts.append({"role": role, "title": _clean(text, 140), "snippet": _clean(text, 300), "url": link,
-                              "id": _pid("careers", school["id"], role, re.sub(r"\W+", "", text.lower())[:120]),
-                              "source": "careers", "site": "careers", "date_posted": None})
-    uniq = {p["id"]: p for p in posts}
-    return list(uniq.values()), err
+                link = urllib.parse.urljoin(r.url, a["href"]) if a is not None and a.get("href") else None
+                found.setdefault(role, []).append((text, _HEADING_TAGS[el.name], link))
+        for role, mentions in found.items():
+            # title: a short, heading-like mention; details: the longest mention that adds something
+            title = min(mentions, key=lambda m: (len(m[0]) > 90, m[1], len(m[0])))
+            detail = max(mentions, key=lambda m: len(m[0]))
+            link = title[2] or next((m[2] for m in mentions if m[2]), None) or r.url
+            posts.append({"role": role, "title": _clean(title[0], 140),
+                          "snippet": _clean(detail[0], 300) if detail[0] != title[0] else None, "url": link,
+                          "id": _pid("careers", page_key, role), "source": "careers", "site": "careers",
+                          "date_posted": None})
+    return posts, err
 
 
 class InstagramBlocked(Exception):
@@ -452,6 +468,17 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         stats["instagram"]["kept"] += len(found)
         pause(random.uniform(3, 7))
 
+    # posts several listed schools share (one website, two entries on the list) are kept once
+    merged: dict[str, dict] = {}
+    for p in posts:
+        if p["id"] in merged:
+            q = merged[p["id"]]
+            if p["school_name"] not in q["school_name"].split(" / "):
+                q["school_name"] += " / " + p["school_name"]
+        else:
+            merged[p["id"]] = p
+    posts = list(merged.values())
+
     # 4. job boards
     if not skip_boards:
         listed = {school_key(s["name"]): s for s in schools}
@@ -465,6 +492,11 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
 
     finished = datetime.now(UTC)
     with db.engine.begin() as conn:
+        T, P = db.settings, db.school_posts
+        flag = f"careers_v2:{city}"
+        if not conn.execute(select(T.c.value).where(T.c.key == flag)).first():
+            conn.execute(P.delete().where(P.c.city == city, P.c.source == "careers"))
+            conn.execute(T.insert().values(key=flag, value="1"))
         new = save_posts(conn, city, posts, run_id, finished)
         sources_ok = [bool(stats["careers"]["schools"]), not stats["instagram"]["blocked"]]
         if not skip_boards:
