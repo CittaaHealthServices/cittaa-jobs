@@ -239,3 +239,46 @@ def test_repeat_vacancies_bios_and_student_career_pages(fresh, tmp_path, monkeyp
         urls = json.loads(c.execute(db.schools.select()).mappings().first()["careers_urls"])
     assert not any("counselling" in u for u in urls)
     assert [(p["role"], p["title"]) for p in posts] == [("Special Educator", "Senior School Special Educator")]
+
+
+def test_only_real_vacancies_count_on_careers_pages():
+    from app.roles import vacancy_roles
+    cases = {
+        "Occupational Therapy": [],
+        "Children receive therapeutic interventions such as physiotherapy, occupational therapy, speech therapy": [],
+        "An English teacher to join the team. Prior experience working with special educators preferred": [],
+        "Which class levels would you prefer to teach? * Special Educator Nursery to 2": [],
+        "Work with Special educators at cooperative teaching so as to enable a truly inclusive experience.": [],
+        "• Teachers – Kindergarten, Primary • Instructors – PE, Yoga • Coordinator – Admissions": [],
+        "Time to time we look out for special educators specialized in various fields.": ["Special Educator"],
+        "Positions: Subject Teachers, Special Educators, Speech Therapists, Occupational Therapists, and Physical Therapists.":
+            ["Occupational Therapist", "Special Educator", "Speech Therapist"],
+        "Special Educator - Must be RCI qualified": ["Special Educator"],
+        "Speech and Language Therapist": ["Speech Therapist"],
+        "Counselling Psychologist": ["Psychologist"],
+        "We are hiring a Behaviour Therapist for our inclusion team": ["Behaviour Therapist"],
+    }
+    for text, want in cases.items():
+        assert sorted(r for r, _ in vacancy_roles(text)) == sorted(want), text
+
+
+def test_job_dropdown_counts_but_other_dropdowns_do_not(fresh, tmp_path, monkeypatch):
+    csv = tmp_path / "s4.csv"
+    csv.write_text("city,name,area,type,website\nbengaluru,BIS Test,Yelahanka,International,bis.test\n")
+    monkeypatch.setattr(schools, "DATA", csv)
+
+    class BisHttp(FakeHttp):
+        def get(self, url, params=None, headers=None, **kw):
+            if url == "https://bis.test":
+                return Resp(url="https://bis.test/", text='<a href="/join-us">Join us</a>')
+            if url == "https://bis.test/join-us":
+                return Resp(url=url, text='<div><select name="opening"><option>Select Job Opening</option>'
+                            "<option>Early Years Teacher</option><option>Special Educator</option></select></div>"
+                            '<div><select name="grade"><option>Preferred grade</option>'
+                            "<option>Occupational Therapist</option></select></div>")
+            return super().get(url, params=params, headers=headers, **kw)
+
+    schools.run("bengaluru", http=BisHttp(), board=lambda *a: [], pause=lambda _: None)
+    with db.engine.connect() as c:
+        posts = [p for p in c.execute(db.school_posts.select()).mappings() if p["source"] == "careers"]
+    assert [(p["role"], p["title"]) for p in posts] == [("Special Educator", "Special Educator")]

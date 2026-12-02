@@ -30,7 +30,7 @@ from sqlalchemy import select
 from . import db
 from .collect import _with_retries, jobspy_fetch, normalise
 from .roles import (CITIES, HIRING_RX, ROLES, canonical_url, classify, fingerprint, in_city, looks_like_school,
-                    roles_in_text, school_key)
+                    roles_in_text, school_key, vacancy_roles)
 
 log = logging.getLogger("schools")
 UTC = timezone.utc
@@ -241,7 +241,9 @@ def discover(http: Http, school: dict) -> dict:
 
 
 # ---------- reading sources ----------
-_HEADING_TAGS = {"h1": 0, "h2": 0, "h3": 0, "h4": 1, "h5": 1, "a": 2, "strong": 2, "li": 3, "td": 3, "span": 4, "p": 5, "div": 6}
+_HEADING_TAGS = {"h1": 0, "h2": 0, "h3": 0, "h4": 1, "h5": 1, "a": 2, "strong": 2, "option": 2, "li": 3, "td": 3,
+                 "span": 4, "p": 5, "div": 6}
+_JOB_SELECT = re.compile(r"job|opening|position|vacanc|post\b|role|apply", re.I)
 
 
 def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
@@ -270,25 +272,31 @@ def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
             t.decompose()
         found: dict[str, list] = {}
         for el in soup.find_all(list(_HEADING_TAGS)):
-            if el.find(["h1", "h2", "h3", "h4", "li", "p", "td", "div"]):
+            if el.find(["h1", "h2", "h3", "h4", "li", "p", "td", "div", "option", "select"]):
                 continue  # use the innermost blocks only
+            if el.name == "option":  # a drop-down counts only if it is the list of openings
+                sel = el.find_parent("select")
+                first = sel.find("option") if sel is not None else None
+                label = (first.get_text(" ") if first else "") + " " + (sel.get("name", "") if sel is not None else "")
+                if not _JOB_SELECT.search(label) or el is first:
+                    continue
             text = " ".join(el.get_text(" ").split())
             if not (4 <= len(text) <= 400) or _BIO_RX.search(text):
                 continue
-            for role in roles_in_text(text):
+            for role, item in vacancy_roles(text):
                 a = el if el.name == "a" else el.find_parent("a")
                 link = urllib.parse.urljoin(r.url, a["href"]) if a is not None and a.get("href") else None
-                found.setdefault(role, []).append((text, _HEADING_TAGS[el.name], link))
+                found.setdefault(role, []).append((item, _HEADING_TAGS[el.name], link, text))
         for role, mentions in found.items():
             if role in seen_roles:
                 continue  # the same vacancy is often repeated on several of a school's pages
             seen_roles.add(role)
             # title: a short, heading-like mention; details: the longest mention that adds something
             title = min(mentions, key=lambda m: (len(m[0]) > 90, m[1], len(m[0])))
-            detail = max(mentions, key=lambda m: len(m[0]))
+            detail = max(mentions, key=lambda m: len(m[3]))
             link = title[2] or next((m[2] for m in mentions if m[2]), None) or r.url
             posts.append({"role": role, "title": _clean(title[0], 140),
-                          "snippet": _clean(detail[0], 300) if detail[0] != title[0] else None, "url": link,
+                          "snippet": _clean(detail[3], 300) if detail[3] != title[0] else None, "url": link,
                           "id": _pid("careers", page_key, role), "source": "careers", "site": "careers",
                           "date_posted": None})
     return posts, err
@@ -506,7 +514,7 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
     finished = datetime.now(UTC)
     with db.engine.begin() as conn:
         T, P = db.settings, db.school_posts
-        flag = f"careers_v3:{city}"
+        flag = f"careers_v4:{city}"
         if not conn.execute(select(T.c.value).where(T.c.key == flag)).first():
             conn.execute(P.delete().where(P.c.city == city, P.c.source == "careers"))
             conn.execute(T.insert().values(key=flag, value="1"))

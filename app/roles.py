@@ -236,6 +236,49 @@ def roles_in_text(text: str | None) -> list[str]:
     return [name for name, rx in _ROLE_RX if rx.search(t)]
 
 
+# On a school's careers page a role only counts when it names the person hired
+# ("Occupational Therapist"), not the service ("occupational therapy").
+_JOB_RX = [
+    ("Psychologist", re.compile(r"psycholog(?:ist|ists)\b|psycho-?therapists?\b", re.I)),
+    ("Special Educator", re.compile(ROLES["Special Educator"]["pattern"] + r"|special\s+needs\s+(?:teacher|educator)s?", re.I)),
+    ("Occupational Therapist", re.compile(r"occupational\s+therapists?\b", re.I)),
+    ("Speech Therapist", re.compile(r"speech(?:\s*(?:and|&|-)?\s*language)?\s+(?:therapists?|pathologists?)\b|\bslp\b|"
+                                    r"speech\s*&?\s*hearing\s+therapists?\b", re.I)),
+    ("Behaviour Therapist", re.compile(r"behaviou?r(?:al)?\s+(?:therapists?|analysts?|technicians?|interventionists?)\b|"
+                                       r"\baba\s+(?:therapists?|instructors?|technicians?)\b|\brbt\b|\bbcba\b", re.I)),
+]
+_ITEM_SPLIT = re.compile(r"\s*(?:[•·|;*\n]|:\s|\s[–—-]\s|,\s*(?:and\s+)?|\s+and\s+(?![Ll]anguage))\s*")
+_NOT_THIS_JOB = re.compile(r"\b(?:with|alongside|by|from|of|to|our|the)\s*$", re.I)
+_HIRING_FOR = r"(?:look(?:ing)?\s+(?:out\s+)?for|hiring|recruiting|vacanc(?:y|ies)\s+(?:for|of)|requires?|required|wanted|" \
+              r"invites?\s+applications\s+for|openings?\s+for|need)\W+(?:[\w-]+\W+){0,3}?"
+
+
+def vacancy_roles(text: str | None) -> list[tuple[str, str]]:
+    """(role, title) for each tracked job a careers-page block names as a vacancy.
+    Takes short title-like items ("Special Educator - RCI qualified", "Positions: Teachers, Special Educators")
+    or a sentence that says it is hiring for the role. Skips forms and questions, prose that only
+    mentions the role ("work with special educators"), and services ("occupational therapy")."""
+    if not text:
+        return []
+    t = " ".join(text.split())
+    if "?" in t:
+        return []
+    out: dict[str, str] = {}
+    for item in _ITEM_SPLIT.split(t):
+        item = item.strip(" .:-–")
+        if not item or len(item) > 70:
+            continue
+        for role, rx in _JOB_RX:
+            m = rx.search(item)
+            if m and role not in out and m.start() <= 30 and not _NOT_THIS_JOB.search(item[:m.start()]) \
+                    and not _EXCLUDE_RX.search(item):
+                out[role] = item
+    for role, rx in _JOB_RX:
+        if role not in out and re.search(_HIRING_FOR + "(?:" + rx.pattern + ")", t, re.I):
+            out[role] = role
+    return list(out.items())
+
+
 HIRING_RX = re.compile(
     r"\b(?:hiring|we(?:'re| are)\s+hiring|vacanc(?:y|ies)|openings?|job\s+opening|recruit(?:ing|ment)|"
     r"looking\s+for|join\s+(?:our|the)\s+team|walk[- ]?in|apply|applications?\s+(?:are\s+)?invited|"
@@ -271,7 +314,8 @@ _NOT_SCHOOL_RX = re.compile(
     r"\b(?:pre-?school|play\s*school|playgroup|daycare|day\s*care|kidzee|eurokids|euro\s*kids|little\s+millennium|"
     r"kangaroo\s+kids|firstcry|tutorial|coaching|tuition|clinic|hospital|therapy\s+cent(?:re|er)|rehab|"
     r"consultan(?:cy|ts)|recruit|staffing|placement|manpower|hr\s+services|edtech|byju|vedantu|unacademy|"
-    r"driving\s+school|business\s+school|medical\s+college|law\s+school)\b", re.I)
+    r"driving\s+school|business\s+school|medical\s+college|law\s+school|university|research|"
+    r"(?:degree|engineering|arts\s+and\s+science|dental|nursing|pharmacy|physiotherapy)\s+college)\b", re.I)
 
 
 def school_key(name: str) -> str:
