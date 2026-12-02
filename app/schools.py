@@ -447,10 +447,13 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         posts += found
         stats["careers"]["kept"] += len(found)
 
-    # 3. Instagram (stops for the night at the first block, so the account-less requests stay polite)
+    # 3. Instagram: off unless INSTAGRAM=on (logged-out reading is refused from cloud servers).
+    #    When on, it stops for the night at the first block so the requests stay polite.
     today = datetime.now(UTC).date()
+    instagram_on = os.environ.get("INSTAGRAM", "off").lower() == "on"
+    stats["instagram"]["enabled"] = instagram_on
     for s in schools:
-        if not s.get("instagram") or stats["instagram"]["blocked"]:
+        if not instagram_on or not s.get("instagram") or stats["instagram"]["blocked"]:
             continue
         try:
             found = read_instagram(http, s, today)

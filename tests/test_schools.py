@@ -94,7 +94,8 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(schools, "DATA", csv)
 
 
-def test_first_run_discovers_and_collects(fresh):
+def test_first_run_discovers_and_collects(fresh, monkeypatch):
+    monkeypatch.setenv("INSTAGRAM", "on")
     http = FakeHttp()
     s = schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
     assert s["status"] in ("ok", "partial")
@@ -126,7 +127,8 @@ def test_first_run_discovers_and_collects(fresh):
     assert not any("duckduckgo" in u for u, _ in http2.calls)
 
 
-def test_instagram_block_stops_politely(fresh):
+def test_instagram_block_stops_politely(fresh, monkeypatch):
+    monkeypatch.setenv("INSTAGRAM", "on")
     http = FakeHttp(ig_block=True)
     s = schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
     assert s["instagram"]["blocked"] and s["status"] == "partial"
@@ -201,3 +203,11 @@ def test_careers_page_gives_one_post_per_role_and_shared_sites_merge(fresh, tmp_
     st = by_role["Speech Therapist"][0]
     assert st["title"] == "Speech and Language Therapist"               # the heading, not the paragraph
     assert st["school_name"] == "Gateway Pune / Gateway Pune Junior"    # shared site shown once
+
+
+def test_instagram_off_by_default(fresh, monkeypatch):
+    monkeypatch.delenv("INSTAGRAM", raising=False)
+    http = FakeHttp()
+    s = schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
+    assert not any("instagram.com/api" in u for u, _ in http.calls)
+    assert s["instagram"]["enabled"] is False and not s["instagram"]["blocked"]

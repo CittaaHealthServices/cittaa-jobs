@@ -66,7 +66,7 @@ function renderStatus(){
   const anyIg=done.some(k=>L[k].stats&&L[k].stats.instagram&&L[k].stats.instagram.blocked);
   $("status").innerHTML=`<div class="banner ${anyIg?"soft":"ok"}"><div>
     <div class="k">Last update · ${esc(fmtWhen(last))}${D.running.length?" · "+D.running.length+" running now":""}</div>
-    <div class="t">${anyIg?"Instagram turned away some of last night's checks, so a few Instagram hiring posts may be missing until the next run.":"Every city was checked in the latest update."}</div>
+    <div class="t">${anyIg?"Instagram turned away some of last night's checks, so a few Instagram hiring posts may be missing until the next run.":"Every city was checked in the latest update: school careers pages and job boards."}</div>
     <div class="pills">${pills}</div></div></div>`;
 }
 
@@ -104,7 +104,8 @@ function navBtns(id,attr,field,items,src){
 function renderNav(){
   navBtns("cityNav","city","city",[["","All cities"],...D.cities.map(c=>[c.key,c.name])],base("city"));
   navBtns("roleNav","role","role",[["","All roles"],...ROLES.map(r=>[r,r])],base("role"));
-  navBtns("srcNav","src","source",[["","Everywhere"],...Object.entries(SRC)],base("src"));
+  const srcs=Object.entries(SRC).filter(([k])=>k!=="instagram"||POSTS.some(p=>p.source==="instagram"));
+  navBtns("srcNav","src","source",[["","Everywhere"],...srcs],base("src"));
 }
 function renderStats(){
   const nw=POSTS.filter(p=>p.isNew&&(!S.city||p.city===S.city));
@@ -158,12 +159,12 @@ function renderSchools(){
   const open={};POSTS.forEach(p=>{if(p.school_id&&p.days<30)open[p.school_id]=(open[p.school_id]||0)+1});
   const link=(u,l)=>`<a href="${esc(u.startsWith("http")?u:"https://"+u)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`;
   const miss=s=>`<span class="muted">${s.checked?"not found":"checking soon"}</span>`;
-  $("list").innerHTML=`<p class="lede" style="margin:0 0 12px">${list.length} schools tracked${S.city?" in "+esc(CITY[S.city]):""}. Websites, careers pages and Instagram accounts are found automatically; schools with neither a careers page nor Instagram are still covered through job boards.</p>
+  $("list").innerHTML=`<p class="lede" style="margin:0 0 12px">${list.length} schools tracked${S.city?" in "+esc(CITY[S.city]):""}. Websites and careers pages are found automatically; schools without a careers page are still covered through job boards.</p>
   <table class="sch"><thead><tr><th>School</th><th>City</th><th>Type</th><th>Website</th><th>Careers page</th><th>Instagram</th><th>Openings (30 days)</th></tr></thead><tbody>${
   list.map(s=>`<tr><td>${esc(s.name)}<div class="muted">${esc(s.area||"")}</div></td><td>${esc(CITY[s.city])}</td><td>${esc(s.type||"")}</td>
     <td>${s.website?link(s.website,s.website.replace(/^https?:\/\//,"")):miss(s)}</td>
     <td>${s.careers.length?s.careers.map((u,i)=>link(u,i?"more":"open")).join(" · "):miss(s)}</td>
-    <td>${s.instagram?link("https://www.instagram.com/"+s.instagram+"/","@"+s.instagram):miss(s)}</td>
+    <td>${s.instagram?link("https://www.instagram.com/"+s.instagram+"/","@"+s.instagram):'<span class="muted">–</span>'}</td>
     <td>${open[s.id]?`<a href="#" data-pick="${esc(s.id)}">${open[s.id]}</a>`:'<span class="muted">0</span>'}</td></tr>`).join("")}</tbody></table>`;
   $("moreBtn").hidden=true;
 }
