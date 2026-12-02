@@ -115,6 +115,16 @@ select.input{width:auto;min-width:180px;padding-right:30px;cursor:pointer}
 .card{grid-template-columns:minmax(0,1fr);padding:14px}.side{align-items:flex-start;text-align:left;flex-direction:row;flex-wrap:wrap;align-items:center}
 .acts{width:100%}.acts .btn{flex:1;justify-content:center}select.input{flex:1 1 160px}
 header{padding:0 16px}.hdr-right .lbl,#who .nm{display:none}#who{padding-left:12px}}
+.seg.three{grid-template-columns:1fr 1fr 1fr}
+.snip{color:var(--co-muted);font-size:14px;margin-top:6px;max-width:820px}
+.srcchip{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--co-beige)}
+.srcchip.instagram{background:#fde9e2;color:#9a4a35}.srcchip.careers{background:var(--co-mint);color:#24595a}.srcchip.job_board{background:var(--co-purple-soft);color:var(--co-purple-deep)}
+table.sch{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--co-line);border-radius:12px;overflow:hidden;font-size:14px}
+table.sch th{text-align:left;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--co-muted);font-weight:500;padding:10px 12px;border-bottom:1px solid var(--co-line);background:#fbfaf8}
+table.sch td{padding:10px 12px;border-bottom:1px solid var(--co-beige);vertical-align:top}
+table.sch td a{color:var(--co-purple);text-decoration:none}table.sch td a:hover{text-decoration:underline}
+table.sch .muted{color:var(--co-muted);font-size:12.5px}
+@media (max-width:700px){table.sch thead{display:none}table.sch tr{display:grid;padding:8px 0;border-bottom:1px solid var(--co-beige)}table.sch td{border:0;padding:3px 12px}}
 </style>
 </head>
 <body>
@@ -124,20 +134,22 @@ header{padding:0 16px}.hdr-right .lbl,#who .nm{display:none}#who{padding-left:12
 </header>
 <div class="wrap">
   <aside>
-    <input class="input" id="q" placeholder="Search title, organisation, city" autocomplete="off">
-    <div class="seg"><button class="on" data-view="list">Postings</button><button data-view="saved">Saved <span id="savedCount"></span></button></div>
+    <input class="input" id="q" placeholder="Search role, school, area" autocomplete="off">
+    <div class="seg three"><button class="on" data-view="list">Postings</button><button data-view="schools">Schools</button><button data-view="saved">Saved <span id="savedCount"></span></button></div>
+    <div class="sec">Cities</div>
+    <div class="nav" id="cityNav"></div>
     <div class="sec">Roles</div>
     <div class="nav" id="roleNav"></div>
-    <div class="sec">Sources</div>
+    <div class="sec">Found on</div>
     <div class="nav" id="srcNav"></div>
-    <p class="note">Updated every night at 11:30 PM IST from LinkedIn, Indeed, Naukri and Google Jobs, across India. A posting listed on more than one site appears once.</p>
+    <p class="note">Each city is checked every night at 11:30 PM IST: school careers pages, school Instagram accounts, and Indeed, LinkedIn and Naukri (school employers only).</p>
   </aside>
   <main>
     <div id="status"></div>
     <div class="titlebar">
       <div>
-        <h1>Job postings</h1>
-        <p class="lede">Openings for psychologists, special educators, occupational therapists, speech therapists and behaviour therapists across India.</p>
+        <h1 id="h1">School job postings</h1>
+        <p class="lede" id="lede">Openings for psychologists, special educators, occupational, speech and behaviour therapists at top schools in Mumbai, Delhi NCR, Bengaluru, Hyderabad, Chennai, Pune and Ahmedabad.</p>
       </div>
       <div class="bignum"><div class="n" id="newToday">–</div><div class="c">new in latest update</div></div>
     </div>
@@ -149,10 +161,8 @@ header{padding:0 16px}.hdr-right .lbl,#who .nm{display:none}#who{padding-left:12
       <button data-win="all">All<span class="cnt" id="call"></span></button>
     </div>
     <div class="filters">
-      <select class="input" id="state"><option value="">Every state</option></select>
-      <select class="input" id="city"><option value="">Every city</option></select>
-      <select class="input" id="mode"><option value="">On-site and remote</option><option value="onsite">On-site only</option><option value="remote">Remote only</option></select>
-      <select class="input" id="exp"><option value="">Any experience</option><option value="0">Freshers (0–1 yr)</option><option value="2">2–4 yrs</option><option value="5">5+ yrs</option></select>
+      <select class="input" id="school"><option value="">Every school</option></select>
+      <select class="input" id="stype"><option value="">Every school type</option><option>K-12</option><option>International</option><option>Special</option></select>
       <span class="spacer"></span>
       <button class="btn" id="csv">Download CSV</button>
     </div>

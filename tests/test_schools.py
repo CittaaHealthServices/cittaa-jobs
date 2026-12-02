@@ -1,0 +1,154 @@
+import json
+import os
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+os.environ.pop("DATABASE_URL", None)
+os.environ.setdefault("SQLITE_PATH", os.path.join(tempfile.mkdtemp(), "t.db"))
+
+from app import db, schools  # noqa: E402
+
+
+class Resp:
+    def __init__(self, status=200, text="", url="", js=None):
+        self.status_code, self.text, self.url, self._js = status, text, url, js
+
+    def json(self):
+        if self._js is None:
+            raise ValueError("no json")
+        return self._js
+
+
+NOW_TS = int(datetime.now(timezone.utc).timestamp())
+
+
+class FakeHttp:
+    """Serves made-up school sites, search results and Instagram profiles."""
+
+    def __init__(self, ig_block=False):
+        self.calls, self.ig_block = [], ig_block
+
+    def get(self, url, params=None, headers=None, **kw):
+        self.calls.append((url, params))
+        if "duckduckgo" in url:
+            q = params["q"]
+            if "site:instagram.com" in q:
+                return Resp(text='<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.instagram.com%2Fsearched_ig%2F">x</a>')
+            return Resp(text='<a class="result__a" href="https://www.justdial.com/x">jd</a>'
+                             '<a class="result__a" href="https://found-school.edu.in/">site</a>')
+        if url == "https://found-school.edu.in":
+            return Resp(text='<a href="/about">About</a><a href="https://instagram.com/found_ig/">IG</a>'
+                             '<a href="/careers">Careers</a>', url="https://found-school.edu.in/")
+        if url == "https://found-school.edu.in/careers":
+            return Resp(text="<h2>Current openings</h2><ul><li>Special Educator (Primary) – apply by 20 Dec</li>"
+                             "<li>Mathematics Teacher</li><li><a href='/jobs/7'>School Counselling Psychologist</a></li></ul>"
+                             "<p>Send your CV to hr@found-school.edu.in</p>", url=url)
+        if url == "https://listed.org":
+            return Resp(text='<a href="/join-us">Work with us</a>', url="https://listed.org/")
+        if url == "https://listed.org/join-us":
+            return Resp(text="<p>No openings right now.</p>", url=url)
+        if "instagram.com/api" in url:
+            if self.ig_block:
+                return Resp(status=401, url=url)
+            u = params["username"]
+            posts = [
+                {"node": {"shortcode": "AAA", "taken_at_timestamp": NOW_TS - 86400,
+                          "edge_media_to_caption": {"edges": [{"node": {"text": "We are hiring! Occupational Therapist and Speech Therapist. Send your resume."}}]}}},
+                {"node": {"shortcode": "BBB", "taken_at_timestamp": NOW_TS - 86400,
+                          "edge_media_to_caption": {"edges": [{"node": {"text": "Annual day with our speech therapist guests"}}]}}},
+                {"node": {"shortcode": "OLD", "taken_at_timestamp": NOW_TS - 200 * 86400,
+                          "edge_media_to_caption": {"edges": [{"node": {"text": "Hiring Psychologist"}}]}}},
+            ]
+            return Resp(js={"data": {"user": {"username": u, "edge_owner_to_timeline_media": {"edges": posts}}}}, url=url)
+        return Resp(status=404, url=url)
+
+
+def fake_board(site, term, hours, location):
+    if site == "indeed" and term == "psychologist":
+        return [
+            {"title": "School Psychologist", "company": "Listed School Pune", "location": "Pune, MH, India",
+             "job_url": "https://in.indeed.com/viewjob?jk=1", "date_posted": date.today()},
+            {"title": "Clinical Psychologist", "company": "Mind Clinic", "location": "Pune, MH, India",
+             "job_url": "https://in.indeed.com/viewjob?jk=2", "date_posted": date.today()},
+            {"title": "Psychologist", "company": "Sunrise International School", "location": "Mumbai, MH, India",
+             "job_url": "https://in.indeed.com/viewjob?jk=3", "date_posted": date.today()},
+            {"title": "Counselling Psychologist", "company": "Hillview Public School", "location": "Hinjewadi, Pune, MH, India",
+             "job_url": "https://in.indeed.com/viewjob?jk=4", "date_posted": date.today()},
+            {"title": "Psychologist", "company": "Kidzee Preschool", "location": "Pune, MH, India",
+             "job_url": "https://in.indeed.com/viewjob?jk=5", "date_posted": date.today()},
+        ]
+    return []
+
+
+@pytest.fixture
+def fresh(monkeypatch, tmp_path):
+    db.meta.drop_all(db.engine)
+    db.init()
+    csv = tmp_path / "s.csv"
+    csv.write_text("city,name,area,type,website\n"
+                   "pune,Found School,Baner,K-12,\n"
+                   "pune,Listed School Pune,Camp,International,listed.org\n"
+                   "mumbai,Other City School,Juhu,K-12,\n")
+    monkeypatch.setattr(schools, "DATA", csv)
+
+
+def test_first_run_discovers_and_collects(fresh):
+    http = FakeHttp()
+    s = schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
+    assert s["status"] in ("ok", "partial")
+    with db.engine.connect() as c:
+        sch = {r["name"]: r for r in c.execute(db.schools.select()).mappings()}
+        posts = list(c.execute(db.school_posts.select()).mappings())
+    assert set(sch) == {"Found School", "Listed School Pune"}  # only this city's schools
+    f = sch["Found School"]
+    assert f["website"] == "found-school.edu.in" and f["instagram"] == "found_ig"
+    assert json.loads(f["careers_urls"]) == ["https://found-school.edu.in/careers"]
+    assert sch["Listed School Pune"]["instagram"] == "searched_ig"  # not on its site, found by search
+    by = {(p["source"], p["role"], p["school_name"]) for p in posts}
+    assert ("careers", "Special Educator", "Found School") in by
+    assert ("careers", "Psychologist", "Found School") in by
+    assert ("instagram", "Occupational Therapist", "Found School") in by
+    assert ("instagram", "Speech Therapist", "Found School") in by
+    assert ("job_board", "Psychologist", "Listed School Pune") in by          # matched to the list
+    assert ("job_board", "Psychologist", "Hillview Public School") in by      # school-like employer in Pune
+    names = {p["school_name"] for p in posts}
+    assert not names & {"Mind Clinic", "Sunrise International School", "Kidzee Preschool"}
+    careers_link = [p for p in posts if p["source"] == "careers" and p["role"] == "Psychologist"][0]
+    assert careers_link["url"] == "https://found-school.edu.in/jobs/7"
+    assert not any("BBB" in p["url"] or "OLD" in p["url"] for p in posts)    # not a hiring post / too old
+
+    # Second night: nothing new, no rediscovery, posts seen again.
+    http2 = FakeHttp()
+    s2 = schools.run("pune", http=http2, board=fake_board, pause=lambda _: None)
+    assert s2["new"] == 0 and s2["discovery"]["checked"] == 0
+    assert not any("duckduckgo" in u for u, _ in http2.calls)
+
+
+def test_instagram_block_stops_politely(fresh):
+    http = FakeHttp(ig_block=True)
+    s = schools.run("pune", http=http, board=fake_board, pause=lambda _: None)
+    assert s["instagram"]["blocked"] and s["status"] == "partial"
+    assert sum(1 for u, _ in http.calls if "instagram.com/api" in u) == 1  # stops after the first refusal
+    with db.engine.connect() as c:
+        assert any(p["source"] == "careers" for p in c.execute(db.school_posts.select()).mappings())
+
+
+def test_school_detection():
+    from app.roles import looks_like_school
+    assert looks_like_school("Delhi Public School, Gurugram")
+    assert looks_like_school("Chinmaya Vidyalaya")
+    assert not looks_like_school("EuroKids Preschool")
+    assert not looks_like_school("ABC Placement Consultants (for schools)")
+    assert not looks_like_school(None)
+
+
+def test_real_list_is_well_formed():
+    import csv
+    from pathlib import Path
+    from app.roles import CITIES
+    rows = list(csv.DictReader((Path(__file__).parent.parent / "data" / "schools.csv").open(encoding="utf-8")))
+    assert {r["city"] for r in rows} == set(CITIES)
+    assert all(r["name"] and r["type"] in ("K-12", "International", "Special") for r in rows)
+    assert len({(r["city"], r["name"].lower()) for r in rows}) == len(rows)

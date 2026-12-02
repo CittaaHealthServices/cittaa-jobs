@@ -226,3 +226,63 @@ def fingerprint(title: str, company: str | None, city: str | None) -> str:
     """Same title + organisation + city = same posting, whichever site it came from."""
     key = f"{_norm(title)}|{_norm(company)}|{_norm(city)}"
     return hashlib.sha1(key.encode()).hexdigest()[:16]
+
+
+def roles_in_text(text: str | None) -> list[str]:
+    """Every tracked role mentioned anywhere in a longer text (a careers page block, an Instagram caption)."""
+    if not text:
+        return []
+    t = " ".join(text.split())
+    return [name for name, rx in _ROLE_RX if rx.search(t)]
+
+
+HIRING_RX = re.compile(
+    r"\b(?:hiring|we(?:'re| are)\s+hiring|vacanc(?:y|ies)|openings?|job\s+opening|recruit(?:ing|ment)|"
+    r"looking\s+for|join\s+(?:our|the)\s+team|walk[- ]?in|apply|applications?\s+(?:are\s+)?invited|"
+    r"position|career|resume|cv\b|send\s+your)\b", re.I)
+
+# ---------- schools ----------
+CITIES = {  # runner key -> display name, places that count as this city, search location per job site
+    "mumbai": {"name": "Mumbai", "places": {"Mumbai", "Navi Mumbai", "Thane"},
+               "search": {"indeed": "Mumbai, Maharashtra", "linkedin": "Mumbai, Maharashtra, India", "naukri": "mumbai"}},
+    "delhi": {"name": "Delhi NCR", "places": {"Delhi", "Gurugram", "Noida", "Greater Noida", "Faridabad", "Ghaziabad"},
+              "search": {"indeed": "Delhi", "linkedin": "Delhi, India", "naukri": "delhi-ncr"}},
+    "bengaluru": {"name": "Bengaluru", "places": {"Bengaluru"},
+                  "search": {"indeed": "Bengaluru, Karnataka", "linkedin": "Bengaluru, Karnataka, India", "naukri": "bengaluru"}},
+    "hyderabad": {"name": "Hyderabad", "places": {"Hyderabad", "Secunderabad"},
+                  "search": {"indeed": "Hyderabad, Telangana", "linkedin": "Hyderabad, Telangana, India", "naukri": "hyderabad"}},
+    "chennai": {"name": "Chennai", "places": {"Chennai"},
+                "search": {"indeed": "Chennai, Tamil Nadu", "linkedin": "Chennai, Tamil Nadu, India", "naukri": "chennai"}},
+    "pune": {"name": "Pune", "places": {"Pune", "Pimpri", "Chinchwad"},
+             "search": {"indeed": "Pune, Maharashtra", "linkedin": "Pune, Maharashtra, India", "naukri": "pune"}},
+    "ahmedabad": {"name": "Ahmedabad", "places": {"Ahmedabad", "Gandhinagar"},
+                  "search": {"indeed": "Ahmedabad, Gujarat", "linkedin": "Ahmedabad, Gujarat, India", "naukri": "ahmedabad"}},
+}
+for _extra in ("pimpri", "chinchwad", "gandhinagar", "greater noida"):
+    CITY_STATE.setdefault(_extra, {"pimpri": "Maharashtra", "chinchwad": "Maharashtra",
+                                   "gandhinagar": "Gujarat", "greater noida": "Uttar Pradesh"}[_extra])
+_CITY_KEYS[:] = sorted(list(CITY_STATE) + list(_AREA), key=len, reverse=True)
+
+_SCHOOL_RX = re.compile(
+    r"\b(?:school|vidyalaya|vidyalayam|vidyashram|vidya\s+mandir|vidyapeeth|academy|gurukul|convent|"
+    r"high\s+school|public\s+school|world\s+school|international\s+school|prashala|shala|"
+    r"educational\s+(?:society|trust|institutions?)|education\s+society|k-?12)\b", re.I)
+_NOT_SCHOOL_RX = re.compile(
+    r"\b(?:pre-?school|play\s*school|playgroup|daycare|day\s*care|kidzee|eurokids|euro\s*kids|little\s+millennium|"
+    r"kangaroo\s+kids|firstcry|tutorial|coaching|tuition|clinic|hospital|therapy\s+cent(?:re|er)|rehab|"
+    r"consultan(?:cy|ts)|recruit|staffing|placement|manpower|hr\s+services|edtech|byju|vedantu|unacademy|"
+    r"driving\s+school|business\s+school|medical\s+college|law\s+school)\b", re.I)
+
+
+def school_key(name: str) -> str:
+    return _norm(name)
+
+
+def looks_like_school(company: str | None) -> bool:
+    if not company:
+        return False
+    return bool(_SCHOOL_RX.search(company)) and not _NOT_SCHOOL_RX.search(company)
+
+
+def in_city(city_key: str, city: str | None) -> bool:
+    return bool(city) and city in CITIES[city_key]["places"]

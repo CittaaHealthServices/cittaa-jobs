@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, or_, select
 
 from . import auth, collect, db
+from .roles import CITIES
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 UTC = timezone.utc
@@ -151,6 +152,46 @@ def _build() -> dict:
             "latest_run": _run_out(done[0]) if done else None,
             "running": any(r["status"] == "running" for r in runs),
             "runs": [_run_out(r) for r in runs]}
+
+
+def _build_schools() -> dict:
+    P, S, R = db.school_posts, db.schools, db.city_runs
+    cutoff = datetime.now(UTC) - timedelta(days=KEEP_DAYS)
+    with db.engine.connect() as conn:
+        posts = conn.execute(select(P).where(P.c.last_seen >= cutoff).order_by(desc(P.c.first_seen))).mappings().all()
+        sch = conn.execute(select(S).where(S.c.active.is_(True))).mappings().all()
+        runs = conn.execute(select(R).order_by(desc(R.c.id)).limit(200)).mappings().all()
+    latest, running = {}, set()
+    for r in runs:
+        if r["status"] == "running":
+            running.add(r["city"])
+        elif r["city"] not in latest:
+            latest[r["city"]] = {"id": r["id"], "status": r["status"], "first": bool(r["first"]),
+                                 "started_at": _iso(r["started_at"]), "finished_at": _iso(r["finished_at"]),
+                                 "new_posts": r["new_posts"] or 0, "stats": json.loads(r["stats"]) if r["stats"] else None}
+    types = {x["id"]: x["type"] for x in sch}
+    return {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "cities": [{"key": k, "name": v["name"]} for k, v in CITIES.items()],
+        "posts": [{"id": p["id"], "city": p["city"], "school_id": p["school_id"], "school": p["school_name"],
+                   "type": types.get(p["school_id"]), "role": p["role"], "title": p["title"], "snippet": p["snippet"],
+                   "url": p["url"], "source": p["source"], "sources": json.loads(p["sources"]), "location": p["location"],
+                   "posted": p["date_posted"].isoformat() if p["date_posted"] else None,
+                   "first_seen": _iso(p["first_seen"]), "last_seen": _iso(p["last_seen"]), "run": p["first_run_id"]}
+                  for p in posts],
+        "schools": [{"id": x["id"], "city": x["city"], "name": x["name"], "area": x["area"], "type": x["type"],
+                     "website": x["website"], "careers": json.loads(x["careers_urls"] or "[]"), "instagram": x["instagram"],
+                     "note": x["discover_note"], "checked": _iso(x["discovered_at"])} for x in sch],
+        "latest": latest, "running": sorted(running),
+    }
+
+
+@app.get("/api/schools")
+def api_schools():
+    now = time.time()
+    if _cache.get("schools") is None or now - _cache.get("schools_at", 0) > 60:
+        _cache["schools"], _cache["schools_at"] = _build_schools(), now
+    return JSONResponse(_cache["schools"], headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/jobs")

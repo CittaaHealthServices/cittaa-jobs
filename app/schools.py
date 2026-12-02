@@ -1,0 +1,456 @@
+"""City runner: tracks openings for the five roles at schools in one city.
+
+Each night it
+  1. finds (once a week, or when new) each listed school's website, careers pages and Instagram account,
+  2. reads every careers page for the five roles,
+  3. reads each school's recent Instagram posts for hiring posts that name the roles,
+  4. searches Indeed, LinkedIn and Naukri in the city and keeps postings whose employer is a school.
+
+Run with:  python -m app.schools --city hyderabad
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import logging
+import os
+import random
+import re
+import sys
+import time
+import urllib.parse
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+
+from sqlalchemy import select
+
+from . import db
+from .collect import _with_retries, jobspy_fetch, normalise
+from .roles import (CITIES, HIRING_RX, ROLES, canonical_url, classify, fingerprint, in_city, looks_like_school,
+                    roles_in_text, school_key)
+
+log = logging.getLogger("schools")
+UTC = timezone.utc
+DATA = Path(__file__).resolve().parent.parent / "data" / "schools.csv"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/131.0 Safari/537.36")
+REDISCOVER_DAYS = 7
+INSTAGRAM_DAYS = 60          # hiring posts older than this are ignored
+BOARD_SITES = ["indeed", "linkedin", "naukri"]
+CAREERS_WORDS = re.compile(r"career|job|vacanc|recruit|opening|join[\s_-]*us|join[\s_-]*our|work[\s_-]*with[\s_-]*us|"
+                           r"faculty[\s_-]*position|employment|hiring|we[\s_-]*are[\s_-]*hiring", re.I)
+CAREERS_PATHS = ["/careers", "/career", "/jobs", "/join-us", "/work-with-us", "/vacancies", "/recruitment"]
+SKIP_DOMAINS = re.compile(r"(?:facebook|instagram|linkedin|twitter|x\.com|youtube|wikipedia|justdial|sulekha|"
+                          r"edustoke|schoolmykids|ezyschooling|yellowslate|skoodle|uniapply|indiaschoolsdirectory|"
+                          r"schools\.org\.in|icbse|cbse|google|duckduckgo|bing|indeed|naukri|glassdoor|ambitionbox|"
+                          r"shiksha|collegedunia|quora|reddit|maps\.|zaubacorp|tofler|crunchbase)\.", re.I)
+IG_RESERVED = {"p", "reel", "reels", "explore", "stories", "accounts", "tv", "about", "legal", "direct", "developer"}
+
+
+# ---------- small helpers ----------
+class Http:
+    """Polite HTTP: one session, a pause between requests, short timeouts."""
+
+    def __init__(self, pause: Callable[[float], None] = time.sleep, delay: tuple[float, float] = (1.0, 2.5)):
+        import requests
+        self.s = requests.Session()
+        self.s.headers.update({"User-Agent": UA, "Accept-Language": "en-IN,en;q=0.9"})
+        self.pause, self.delay = pause, delay
+
+    def get(self, url: str, **kw):
+        self.pause(random.uniform(*self.delay))
+        return self.s.get(url, timeout=kw.pop("timeout", 20), **kw)
+
+
+def _sid(city: str, name: str) -> str:
+    return hashlib.sha1(f"{city}|{school_key(name)}".encode()).hexdigest()[:16]
+
+
+def _pid(*parts) -> str:
+    return hashlib.sha1("|".join(str(p) for p in parts).encode()).hexdigest()[:20]
+
+
+def _domain(url: str) -> str:
+    return urllib.parse.urlsplit(url if "//" in url else "https://" + url).netloc.lower().removeprefix("www.")
+
+
+def _clean(text: str, n: int = 300) -> str:
+    t = " ".join((text or "").split())
+    return t if len(t) <= n else t[: n - 1].rsplit(" ", 1)[0] + "…"
+
+
+# ---------- the school list ----------
+def load_list(city: str) -> list[dict]:
+    rows = [r for r in csv.DictReader(DATA.open(encoding="utf-8")) if r["city"] == city]
+    return [{"id": _sid(city, r["name"]), **{k: (v or "").strip() for k, v in r.items()}} for r in rows]
+
+
+def sync_list(city: str) -> None:
+    """Add new schools from data/schools.csv, refresh names/areas/types, deactivate removed ones."""
+    S = db.schools
+    listed = {r["id"]: r for r in load_list(city)}
+    with db.engine.begin() as conn:
+        have = {r["id"]: r for r in conn.execute(select(S).where(S.c.city == city)).mappings()}
+        for sid, r in listed.items():
+            vals = dict(city=city, name=r["name"], area=r["area"], type=r["type"], active=True)
+            if sid in have:
+                if r["website"] and r["website"] != (have[sid]["website"] or ""):
+                    vals |= dict(website=r["website"], discovered_at=None)  # list changed: look again
+                conn.execute(S.update().where(S.c.id == sid).values(**vals))
+            else:
+                conn.execute(S.insert().values(id=sid, website=r["website"] or None, **vals))
+        for sid in set(have) - set(listed):
+            conn.execute(S.update().where(S.c.id == sid).values(active=False))
+
+
+# ---------- discovery ----------
+def search_links(http: Http, query: str) -> list[str]:
+    """Result links from DuckDuckGo's plain HTML results page."""
+    r = http.get("https://html.duckduckgo.com/html/", params={"q": query})
+    if r.status_code != 200:
+        raise RuntimeError(f"search returned {r.status_code}")
+    out = []
+    for href in re.findall(r'class="result__a"[^>]*href="([^"]+)"', r.text):
+        href = href.replace("&amp;", "&")
+        if "uddg=" in href:
+            href = urllib.parse.unquote(urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("uddg", [""])[0])
+        if href.startswith("http"):
+            out.append(href)
+    return out
+
+
+def _instagram_from_links(links: list[str]) -> str | None:
+    for l in links:
+        m = re.match(r"https?://(?:www\.)?instagram\.com/([A-Za-z0-9_.]{2,30})/?(?:[?#].*)?$", l.strip())
+        if m and m.group(1).lower() not in IG_RESERVED:
+            return m.group(1)
+    return None
+
+
+def page_links(html: str, base: str) -> list[tuple[str, str]]:
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    out = []
+    for a in soup.find_all("a", href=True):
+        href = urllib.parse.urljoin(base, a["href"].strip())
+        if href.startswith("http"):
+            out.append((href, " ".join(a.get_text(" ").split())[:120]))
+    return out
+
+
+def discover(http: Http, school: dict) -> dict:
+    """Website, careers pages and Instagram handle for one school."""
+    notes, city_name = [], CITIES[school["city"]]["name"]
+    website = school.get("website")
+    if not website:
+        try:
+            for l in search_links(http, f'{school["name"]} {school["area"] or ""} {city_name} school official website'):
+                if not SKIP_DOMAINS.search(_domain(l)):
+                    website = _domain(l)
+                    break
+        except Exception as e:
+            notes.append(f"website search failed ({e})")
+        if not website:
+            notes.append("website not found")
+    careers, instagram, home_ok = [], None, False
+    if website:
+        url = website if website.startswith("http") else "https://" + website
+        try:
+            r = http.get(url)
+            if r.status_code < 400:
+                home_ok, base = True, r.url
+                links = page_links(r.text, base)
+                instagram = _instagram_from_links([h for h, _ in links])
+                dom = _domain(base)
+                for href, text in links:
+                    if (CAREERS_WORDS.search(text) or CAREERS_WORDS.search(urllib.parse.urlsplit(href).path)) \
+                            and (_domain(href) == dom or _domain(href).endswith("." + dom) or re.search(
+                                r"zohorecruit|keka|darwinbox|freshteam|greenhouse|lever|workable|recruitee|teachmint", href)):
+                        if href not in careers:
+                            careers.append(href)
+                if not careers:
+                    for path in CAREERS_PATHS:
+                        try:
+                            t = http.get(urllib.parse.urljoin(base, path))
+                            if t.status_code == 200 and len(t.text) > 2000 and CAREERS_WORDS.search(t.text[:20000]):
+                                careers.append(t.url)
+                                break
+                        except Exception:
+                            pass
+            else:
+                notes.append(f"website answered {r.status_code}")
+        except Exception as e:
+            notes.append(f"website unreachable ({type(e).__name__})")
+    if not instagram:
+        try:
+            instagram = _instagram_from_links(search_links(http, f'site:instagram.com {school["name"]} {city_name}'))
+        except Exception as e:
+            notes.append(f"instagram search failed ({e})")
+    if not careers:
+        notes.append("no careers page found")
+    if not instagram:
+        notes.append("instagram not found")
+    return {"website": website, "careers_urls": json.dumps(careers[:4]), "instagram": instagram,
+            "discover_note": "; ".join(notes) or ("ok" if home_ok else None)}
+
+
+# ---------- reading sources ----------
+def read_careers(http: Http, school: dict) -> tuple[list[dict], str | None]:
+    """Role mentions on the school's careers pages, one post per role per distinct line."""
+    from bs4 import BeautifulSoup
+    posts, err = [], None
+    for page in json.loads(school.get("careers_urls") or "[]"):
+        try:
+            r = http.get(page)
+            if r.status_code >= 400:
+                err = f"{page} answered {r.status_code}"
+                continue
+        except Exception as e:
+            err = f"{page}: {type(e).__name__}"
+            continue
+        soup = BeautifulSoup(r.text, "html.parser")
+        for t in soup(["script", "style", "noscript", "nav", "footer", "header"]):
+            t.decompose()
+        for el in soup.find_all(["h1", "h2", "h3", "h4", "h5", "li", "p", "td", "a", "strong", "span", "div"]):
+            if el.find(["h1", "h2", "h3", "h4", "li", "p", "td", "div"]):
+                continue  # use the innermost blocks only
+            text = " ".join(el.get_text(" ").split())
+            if not (4 <= len(text) <= 400):
+                continue
+            for role in roles_in_text(text):
+                a = el if el.name == "a" else el.find_parent("a")
+                link = urllib.parse.urljoin(r.url, a["href"]) if a is not None and a.get("href") else r.url
+                posts.append({"role": role, "title": _clean(text, 140), "snippet": _clean(text, 300), "url": link,
+                              "id": _pid("careers", school["id"], role, re.sub(r"\W+", "", text.lower())[:120]),
+                              "source": "careers", "site": "careers", "date_posted": None})
+    uniq = {p["id"]: p for p in posts}
+    return list(uniq.values()), err
+
+
+class InstagramBlocked(Exception):
+    pass
+
+
+def read_instagram(http: Http, school: dict, today: date) -> list[dict]:
+    handle = school.get("instagram")
+    if not handle:
+        return []
+    r = http.get("https://www.instagram.com/api/v1/users/web_profile_info/",
+                 params={"username": handle}, headers={"X-IG-App-ID": "936619743392459", "Accept": "application/json",
+                                                       "Referer": f"https://www.instagram.com/{handle}/"})
+    if r.status_code in (401, 403, 429) or "login" in r.url:
+        raise InstagramBlocked(f"Instagram answered {r.status_code}")
+    if r.status_code == 404:
+        return []
+    try:
+        user = r.json()["data"]["user"]
+    except (ValueError, KeyError, TypeError):
+        raise InstagramBlocked("Instagram returned a login page")
+    if not user:
+        return []
+    posts = []
+    for edge in (user.get("edge_owner_to_timeline_media") or {}).get("edges", []):
+        n = edge.get("node", {})
+        caps = (n.get("edge_media_to_caption") or {}).get("edges") or []
+        caption = caps[0]["node"]["text"] if caps else ""
+        when = datetime.fromtimestamp(n.get("taken_at_timestamp", 0), UTC).date()
+        if (today - when).days > INSTAGRAM_DAYS or not HIRING_RX.search(caption):
+            continue
+        for role in roles_in_text(caption):
+            url = f"https://www.instagram.com/p/{n.get('shortcode')}/"
+            posts.append({"role": role, "title": f"{role} – hiring post on Instagram", "snippet": _clean(caption, 300),
+                          "url": url, "id": _pid("ig", n.get("shortcode"), role), "source": "instagram",
+                          "site": "instagram", "date_posted": when})
+    return posts
+
+
+def read_boards(city: str, fetch: Callable, pause: Callable, listed: dict[str, dict]) -> tuple[list[dict], dict]:
+    """Indeed / LinkedIn / Naukri searches in the city, keeping only school employers."""
+    stats = {s: {"found": 0, "kept": 0, "failed_searches": 0, "errors": []} for s in BOARD_SITES}
+    out = []
+    for site in BOARD_SITES:
+        for role, cfg in ROLES.items():
+            for term in cfg["terms"]:
+                rows, err, _ = _with_retries(lambda s, t, h: fetch(s, t, h, CITIES[city]["search"][s]),
+                                             site, term, 48, pause)
+                st = stats[site]
+                st["found"] += len(rows)
+                if err:
+                    st["failed_searches"] += 1
+                    st["errors"].append(f"{term}: {err}")
+                for raw in rows:
+                    rec = normalise(raw, site)
+                    if not rec or not in_city(city, rec["city"]):
+                        continue
+                    sch = listed.get(school_key(rec["company"] or ""))
+                    if not sch:  # also match "Oakridge International School, Gachibowli" to the listed name
+                        k = school_key(rec["company"] or "")
+                        sch = next((s for key, s in listed.items() if key and len(key) > 8 and (key in k or k in key)), None)
+                    if not sch and not looks_like_school(rec["company"]):
+                        continue
+                    out.append({"role": rec["role"], "title": rec["title"], "snippet": None, "url": rec["url"],
+                                "id": _pid("board", fingerprint(rec["title"], rec["company"], rec["city"])),
+                                "source": "job_board", "site": site, "date_posted": rec["date_posted"],
+                                "school_id": sch["id"] if sch else None,
+                                "school_name": sch["name"] if sch else rec["company"],
+                                "location": ", ".join(x for x in (rec["city"], rec["state"]) if x)})
+                    st["kept"] += 1
+                pause(random.uniform(30, 50) if site == "linkedin" else random.uniform(4, 9))
+    return out, stats
+
+
+def board_fetch(site: str, term: str, hours: int, location: str) -> list[dict]:
+    from jobspy import scrape_jobs
+    kw = dict(site_name=[site], search_term=term, results_wanted=60, hours_old=hours, verbose=0)
+    if site == "indeed":
+        kw |= dict(country_indeed="India", location=location)
+    else:
+        kw |= dict(location=location)
+    df = scrape_jobs(**kw)
+    if df is None or df.empty:
+        return []
+    df = df.astype(object).where(df.notna(), None)
+    return df.to_dict("records")
+
+
+# ---------- saving ----------
+def save_posts(conn, city: str, posts: list[dict], run_id: int, now: datetime) -> int:
+    P = db.school_posts
+    new = 0
+    for p in posts:
+        row = conn.execute(select(P).where(P.c.id == p["id"])).mappings().first()
+        if row is None:
+            conn.execute(P.insert().values(
+                id=p["id"], city=city, school_id=p.get("school_id"), school_name=p["school_name"], role=p["role"],
+                title=p["title"], snippet=p.get("snippet"), url=p["url"], source=p["source"],
+                sources=json.dumps([{"site": p["site"], "url": p["url"]}]), location=p.get("location"),
+                date_posted=p.get("date_posted"), first_seen=now, last_seen=now, first_run_id=run_id))
+            new += 1
+        else:
+            srcs = json.loads(row["sources"])
+            if p["site"] not in {s["site"] for s in srcs}:
+                srcs.append({"site": p["site"], "url": p["url"]})
+            conn.execute(P.update().where(P.c.id == p["id"]).values(last_seen=now, sources=json.dumps(srcs)))
+    return new
+
+
+# ---------- the run ----------
+def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, pause: Callable = time.sleep,
+        skip_boards: bool = False) -> dict:
+    if city not in CITIES:
+        raise SystemExit(f"Unknown city {city!r}; use one of {', '.join(CITIES)}")
+    db.init()
+    http = http or Http(pause=pause)
+    now = datetime.now(UTC)
+    R = db.city_runs
+    with db.engine.begin() as conn:
+        for a in conn.execute(select(R).where(R.c.city == city, R.c.status == "running")).mappings().all():
+            started = a["started_at"] if a["started_at"].tzinfo else a["started_at"].replace(tzinfo=UTC)
+            if now - started < timedelta(hours=3):
+                log.info("A %s run is still going; not starting another.", city)
+                return {"skipped": True}
+            conn.execute(R.update().where(R.c.id == a["id"]).values(status="failed", finished_at=now))
+        first = not conn.execute(select(R.c.id).where(R.c.city == city, R.c.status != "running")).first()
+        run_id = conn.execute(R.insert().values(city=city, started_at=now, status="running", first=first)).inserted_primary_key[0]
+
+    sync_list(city)
+    S = db.schools
+    with db.engine.connect() as conn:
+        schools = [dict(r) for r in conn.execute(select(S).where(S.c.city == city, S.c.active.is_(True))).mappings()]
+    stats = {"discovery": {"checked": 0, "websites": 0, "careers_pages": 0, "instagram": 0},
+             "careers": {"schools": 0, "kept": 0, "errors": 0},
+             "instagram": {"schools": 0, "kept": 0, "blocked": None}}
+
+    # 1. discovery
+    for s in schools:
+        d = s.get("discovered_at")
+        if d is not None and d.tzinfo is None:
+            d = d.replace(tzinfo=UTC)
+        if d and now - d < timedelta(days=REDISCOVER_DAYS):
+            continue
+        found = discover(http, s)
+        s.update(found)
+        stats["discovery"]["checked"] += 1
+        with db.engine.begin() as conn:
+            conn.execute(S.update().where(S.c.id == s["id"]).values(discovered_at=datetime.now(UTC), **found))
+        log.info("found %-45s site=%s careers=%d ig=%s %s", s["name"][:45], found["website"],
+                 len(json.loads(found["careers_urls"])), found["instagram"], found["discover_note"] or "")
+    stats["discovery"]["websites"] = sum(1 for s in schools if s.get("website"))
+    stats["discovery"]["careers_pages"] = sum(1 for s in schools if json.loads(s.get("careers_urls") or "[]"))
+    stats["discovery"]["instagram"] = sum(1 for s in schools if s.get("instagram"))
+
+    posts: list[dict] = []
+    # 2. careers pages
+    for s in schools:
+        if not json.loads(s.get("careers_urls") or "[]"):
+            continue
+        found, err = read_careers(http, s)
+        stats["careers"]["schools"] += 1
+        stats["careers"]["errors"] += bool(err)
+        for p in found:
+            p |= {"school_id": s["id"], "school_name": s["name"], "location": f'{s["area"]}, {CITIES[city]["name"]}'}
+        posts += found
+        stats["careers"]["kept"] += len(found)
+
+    # 3. Instagram (stops for the night at the first block, so the account-less requests stay polite)
+    today = datetime.now(UTC).date()
+    for s in schools:
+        if not s.get("instagram") or stats["instagram"]["blocked"]:
+            continue
+        try:
+            found = read_instagram(http, s, today)
+        except InstagramBlocked as e:
+            stats["instagram"]["blocked"] = f"{e} after {stats['instagram']['schools']} schools"
+            log.warning("Instagram stopped answering: %s", stats["instagram"]["blocked"])
+            continue
+        except Exception as e:
+            log.info("instagram %s: %s", s["instagram"], type(e).__name__)
+            continue
+        stats["instagram"]["schools"] += 1
+        for p in found:
+            p |= {"school_id": s["id"], "school_name": s["name"], "location": f'{s["area"]}, {CITIES[city]["name"]}'}
+        posts += found
+        stats["instagram"]["kept"] += len(found)
+        pause(random.uniform(3, 7))
+
+    # 4. job boards
+    if not skip_boards:
+        listed = {school_key(s["name"]): s for s in schools}
+        found, stats["boards"] = read_boards(city, board, pause, listed)
+        posts += found
+
+    finished = datetime.now(UTC)
+    with db.engine.begin() as conn:
+        new = save_posts(conn, city, posts, run_id, finished)
+        sources_ok = [bool(stats["careers"]["schools"]), not stats["instagram"]["blocked"]]
+        if not skip_boards:
+            sources_ok.append(any(v["kept"] or (v["found"] and not v["failed_searches"]) for v in stats["boards"].values()))
+        status = "ok" if all(sources_ok) else ("failed" if not any(sources_ok) and not posts else "partial")
+        conn.execute(R.update().where(R.c.id == run_id).values(finished_at=finished, status=status, new_posts=new,
+                                                              stats=json.dumps(stats)))
+    summary = {"city": city, "run_id": run_id, "status": status, "new": new, "posts_seen": len(posts), **stats}
+    log.info("Done: %s", json.dumps(summary, default=str))
+    return summary
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--city", required=True, choices=sorted(CITIES))
+    ap.add_argument("--skip-boards", action="store_true")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    for noisy in ("JobSpy", "jobspy", "urllib3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    delay = int(os.environ.get("START_DELAY_MIN", "0") or 0)
+    if delay:  # cities start a few minutes apart so they don't all hit the same sites at once
+        log.info("Waiting %d minutes before starting %s", delay, a.city)
+        time.sleep(delay * 60)
+    res = run(a.city, skip_boards=a.skip_boards)
+    return 0 if res.get("skipped") or res.get("status") != "failed" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

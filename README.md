@@ -1,8 +1,27 @@
 # Cittaa Jobs
 
 Daily list of openings for psychologists, special educators, occupational therapists,
-speech therapists and behaviour therapists across India, collected from LinkedIn,
-Indeed, Naukri and Google Jobs with the open-source JobSpy scraper.
+speech therapists and behaviour therapists **at schools** in Mumbai, Delhi NCR, Bengaluru,
+Hyderabad, Chennai, Pune and Ahmedabad.
+
+## School runners (one per city)
+
+`python -m app.schools --city <mumbai|delhi|bengaluru|hyderabad|chennai|pune|ahmedabad>`
+
+Each runner reads the city's schools from `data/schools.csv` (add, remove or fix schools there;
+a `website` column is optional) and every night:
+
+1. finds each school's website, careers pages and Instagram account (new schools at once,
+   all schools again weekly),
+2. reads the careers pages for the five roles,
+3. reads the school's recent Instagram posts (logged out, one request per school, stops for the
+   night at the first refusal) for hiring posts that name the roles,
+4. searches Indeed, LinkedIn and Naukri in the city and keeps postings whose employer is a school.
+
+On Railway each city is its own cron service (`runner-<city>`) at `0 18 * * *` (11:30 PM IST),
+with `START_DELAY_MIN` spacing the cities a few minutes apart.
+
+The older all-India collector (`python -m app.collect`) is no longer scheduled.
 
 ## How it runs on Railway
 
