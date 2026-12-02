@@ -518,6 +518,9 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         if not conn.execute(select(T.c.value).where(T.c.key == flag)).first():
             conn.execute(P.delete().where(P.c.city == city, P.c.source == "careers"))
             conn.execute(T.insert().values(key=flag, value="1"))
+        for row in conn.execute(select(P.c.id, P.c.school_name).where(P.c.city == city, P.c.source == "job_board")).all():
+            if not looks_like_school(row.school_name or ""):  # saved before the school filter got stricter
+                conn.execute(P.delete().where(P.c.id == row.id))
         new = save_posts(conn, city, posts, run_id, finished)
         sources_ok = [bool(stats["careers"]["schools"]), not stats["instagram"]["blocked"]]
         if not skip_boards:
