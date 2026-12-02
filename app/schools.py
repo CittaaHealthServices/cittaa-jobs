@@ -404,9 +404,8 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         d = s.get("discovered_at")
         if d is not None and d.tzinfo is None:
             d = d.replace(tzinfo=UTC)
-        wait = timedelta(days=REDISCOVER_DAYS if s.get("website") else 1)  # no website yet: try again nightly
-        if d and now - d < wait - timedelta(hours=2):
-            continue
+        if d and s.get("website") and now - d < timedelta(days=REDISCOVER_DAYS):
+            continue  # schools without a website yet are looked up again on every run
         found = discover(http, s)
         s.update(found)
         stats["discovery"]["checked"] += 1

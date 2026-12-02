@@ -122,7 +122,7 @@ def test_first_run_discovers_and_collects(fresh):
     # Second night: nothing new, no rediscovery, posts seen again.
     http2 = FakeHttp()
     s2 = schools.run("pune", http=http2, board=fake_board, pause=lambda _: None)
-    assert s2["new"] == 0 and s2["discovery"]["checked"] == 0
+    assert s2["new"] == 0 and s2["discovery"]["checked"] == 0  # both schools have websites now
     assert not any("duckduckgo" in u for u, _ in http2.calls)
 
 
