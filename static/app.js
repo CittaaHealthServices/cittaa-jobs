@@ -31,13 +31,15 @@ let D=null,POSTS=[],CITY={},CLAIMS=new Map(),ME=null,MYNAME="";
 let IS_ADMIN=false,ADMIN_CITIES=[],ADMIN_OWNER=[];const RUNNING=new Set();
 let ONB=new Map(),ONB_ON=false;   // won leads onboarded to portal.cittaa.in (app/onboarding.py)
 const PREF_KEY="sl_prefs_v2";
-const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,sort:"new",school:"",schoolName:"",limit:PAGE};
+const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"all",unclaimed:false,sort:"new",school:"",schoolName:"",limit:PAGE};
 try{Object.assign(S,JSON.parse(localStorage.getItem(PREF_KEY)||"{}"))}catch(e){}
 S.q="";S.school="";S.schoolName="";S.limit=PAGE;
 if(S.segment!=="university")S.segment="school";
 if(S.sort!=="priority")S.sort="new";
+if(S.pv!==2){S.win="all";S.pv=2}  // one-time: retire the old 7-day default so no still-open lead stays hidden
+if(!["today","7","30","all"].includes(S.win))S.win="all";
 if(S.view==="admin")S.view="leads";  // admin is confirmed per session via /api/me, not restored blind
-const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,segment:S.segment,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed,sort:S.sort}))}catch(e){}};
+const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({pv:2,view:S.view,segment:S.segment,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed,sort:S.sort}))}catch(e){}};
 const SEG_L=()=>S.segment==="university"?"universities":"schools";
 const segWord=n=>S.segment==="university"?(n===1?"institution":"institutions"):(n===1?"school":"schools");
 const segc=c=>S.segment==="university"?(c.uni||{total:0,checked:0,read:0,websites:0,careers:0,instagram:0,cbse:0}):c;
@@ -326,7 +328,9 @@ function renderList(){
   $("c30").textContent=w.filter(p=>p.days<30).length;$("cAll").textContent=w.length;
   document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.win===S.win)));
   const schools=new Set(rows.map(p=>p.school_id||p.school)).size;
-  $("result").textContent=rows.length?`${nf(rows.length)} lead${rows.length===1?"":"s"} at ${nf(schools)} ${segWord(schools)}`:"";
+  const hiddenByWin=(S.view!=="mine"&&S.win!=="all")?Math.max(0,w.length-rows.length):0;
+  $("result").innerHTML=rows.length?`${nf(rows.length)} lead${rows.length===1?"":"s"} at ${nf(schools)} ${segWord(schools)}`
+    +(hiddenByWin?` · <button type="button" class="showall" data-winall="1">${nf(hiddenByWin)} more still open — show all</button>`:""):"";
   $("schoolChip").innerHTML=S.school?`<span class="fchip">${esc(S.schoolName||"One school")}<button type="button" data-clearschool aria-label="Show every school">${ICON.x}</button></span>`:"";
   if(!rows.length){$("list").innerHTML=emptyState();$("moreBtn").hidden=true;return}
   let html="";
@@ -546,7 +550,7 @@ async function adminPost(url,body,okMsg){
 
 // ---------- events ----------
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool],[data-runcity],[data-removemember],[data-toggleadmin],[data-onboard],[data-onbstatus],[data-onbwelcome]");if(!t)return;
+  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-winall],[data-clearschool],[data-runcity],[data-removemember],[data-toggleadmin],[data-onboard],[data-onbstatus],[data-onbwelcome]");if(!t)return;
   const d=t.dataset;
   if(d.view){setView(d.view);return}
   if(d.seg){setSegment(d.seg);return}
@@ -581,6 +585,7 @@ document.addEventListener("click",async e=>{
   if(d.clearschool!==undefined){S.school="";S.schoolName=""}
   if(d.city!==undefined){S.city=S.city===d.city?"":d.city;S.district="";fillSelects()}
   if(d.win)S.win=d.win;
+  if(d.winall)S.win="all";
   if(d.kwin){S.win=d.kwin;S.unclaimed=false;$("unclaimed").checked=false}
   if(d.kunclaimed){S.unclaimed=!S.unclaimed;if(S.unclaimed&&(S.win==="today"||S.win==="7"))S.win="30";$("unclaimed").checked=S.unclaimed}
   if(d.kstatus){S.status=S.status===d.kstatus?"":d.kstatus;fillSelects()}

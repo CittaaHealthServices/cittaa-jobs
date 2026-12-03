@@ -15,7 +15,8 @@ CBSE | Apply: hr@gms.edu.in"""
 
 def test_poster_gives_one_posting_per_tracked_role():
     got = parse_post("Apply now! #teacherjobs", POSTER, default_city="hyderabad")
-    assert [(p["role"], p["title"]) for p in got] == [("Special Educator", "Special Educator (Primary)"),
+    assert [(p["role"], p["title"]) for p in got] == [("Psychologist", "Counsellor"),
+                                                      ("Special Educator", "Special Educator (Primary)"),
                                                       ("Speech Therapist", "Speech & Language Therapist")]
     assert got[0]["school"] == "GMS GLOBAL MODEL SCHOOL" and got[0]["city"] == "hyderabad"
 
@@ -83,7 +84,7 @@ def test_mac_script_reads_a_profile_once_and_skips_old_posts(monkeypatch, tmp_pa
     cache = {}
     found, read = ri.read_profile(L, "teacher_jobs_hyderabad", "hyderabad", datetime.now(timezone.utc) - timedelta(days=30), cache)
     assert read == 1 and list(cache) == ["NEWPOST001"]
-    assert {p["role"] for p in found} == {"Special Educator", "Speech Therapist"}
+    assert {p["role"] for p in found} == {"Psychologist", "Special Educator", "Speech Therapist"}
     assert all(p["shortcode"] == "NEWPOST001" for p in found)
     monkeypatch.setattr(ri, "read_poster", lambda p: (_ for _ in ()).throw(AssertionError("read twice")))
     assert ri.read_profile(L, "teacher_jobs_hyderabad", "hyderabad", datetime.now(timezone.utc) - timedelta(days=30), cache)[1] == 0
@@ -103,7 +104,7 @@ def test_raw_posts_from_the_browser_are_parsed_and_remembered(monkeypatch):
     with TestClient(web.app) as c:
         assert c.get("/api/ingest/instagram/seen").status_code == 403
         r = c.post("/api/ingest/instagram", json={"posts": raw}, headers=h).json()
-        assert r["saved"] == 2 and r["new"] == 2          # only the second post has our roles (2 of them)
+        assert r["saved"] == 3 and r["new"] == 3          # only the second post has our roles (3 of them)
         assert c.get("/api/ingest/instagram/seen", headers=h).json()["seen"] == ["DgOther0001", "Dgb2Ik-yh2d"]
 
 
