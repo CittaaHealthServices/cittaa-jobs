@@ -18,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, or_, select
+from sqlalchemy.exc import IntegrityError
 
 from . import auth, collect, db, mailer, notify, team
 from .roles import CITIES
@@ -172,13 +173,53 @@ def _build() -> dict:
             "runs": [_run_out(r) for r in runs]}
 
 
+def _aware(v):
+    if v is not None and v.tzinfo is None:
+        return v.replace(tzinfo=UTC)
+    return v
+
+
+def _chunks(seq, n=500):
+    seq = list(seq)
+    for i in range(0, len(seq), n):
+        yield seq[i:i + n]
+
+
+def _city_counts(conn) -> dict[str, dict]:
+    """Per city: schools tracked, checked at least once, with a website / careers page / Instagram, CBSE."""
+    from sqlalchemy import case, func
+    S = db.schools
+    one = lambda cond: func.sum(case((cond, 1), else_=0))  # noqa: E731
+    rows = conn.execute(select(
+        S.c.city, func.count().label("total"),
+        one(S.c.discovered_at.is_not(None)).label("checked"),
+        one(S.c.careers_read_at.is_not(None)).label("read"),
+        one(S.c.website.is_not(None) & (S.c.website != "")).label("websites"),
+        one(S.c.careers_urls.is_not(None) & (S.c.careers_urls != "[]") & (S.c.careers_urls != "")).label("careers"),
+        one(S.c.instagram.is_not(None) & (S.c.instagram != "")).label("instagram"),
+        one(S.c.aff_no.is_not(None)).label("cbse"),
+    ).where(S.c.active.is_(True)).group_by(S.c.city)).mappings().all()
+    return {r["city"]: {k: int(r[k] or 0) for k in ("total", "checked", "read", "websites", "careers", "instagram", "cbse")}
+            for r in rows}
+
+
 def _build_schools() -> dict:
+    """Leads (postings) plus per-city run status and counts. The school directory itself is paged
+    separately (/api/schools/directory) so this stays small with 10,000+ schools."""
     P, S, R = db.school_posts, db.schools, db.city_runs
     cutoff = datetime.now(UTC) - timedelta(days=KEEP_DAYS)
     with db.engine.connect() as conn:
         posts = conn.execute(select(P).where(P.c.last_seen >= cutoff).order_by(desc(P.c.first_seen))).mappings().all()
-        sch = conn.execute(select(S).where(S.c.active.is_(True))).mappings().all()
         runs = conn.execute(select(R).order_by(desc(R.c.id)).limit(200)).mappings().all()
+        ids = {p["school_id"] for p in posts if p["school_id"]}
+        info = {}
+        cols = (S.c.id, S.c.type, S.c.careers_read_at, S.c.website, S.c.aff_no, S.c.head, S.c.district, S.c.area,
+                S.c.instagram)
+        for part in _chunks(ids):
+            for x in conn.execute(select(*cols).where(S.c.id.in_(part))).mappings():
+                info[x["id"]] = x
+        counts = _city_counts(conn)
+        rr = {k: db.get_setting(conn, f"rr:{k}", None) for k in CITIES}
     latest, running = {}, set()
     for r in runs:
         if r["status"] == "running":
@@ -187,34 +228,38 @@ def _build_schools() -> dict:
             latest[r["city"]] = {"id": r["id"], "status": r["status"], "first": bool(r["first"]),
                                  "started_at": _iso(r["started_at"]), "finished_at": _iso(r["finished_at"]),
                                  "new_posts": r["new_posts"] or 0, "stats": json.loads(r["stats"]) if r["stats"] else None}
-    types = {x["id"]: x["type"] for x in sch}
-    read_at = {x["id"]: x["careers_read_at"] for x in sch}
 
     def still(p):
         """A careers posting is still listed if it was there the last time its school's pages were read
         (schools are read in round-robin buckets, not all every night). None: let the page decide."""
-        at = read_at.get(p["school_id"]) if p["source"] == "careers" else None
+        x = info.get(p["school_id"]) if p["source"] == "careers" else None
+        at = _aware(x["careers_read_at"]) if x else None
         if at is None:
             return None
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=UTC)
-        seen = p["last_seen"] if p["last_seen"].tzinfo else p["last_seen"].replace(tzinfo=UTC)
-        return seen >= at - timedelta(hours=6)
+        return _aware(p["last_seen"]) >= at - timedelta(hours=6)
+
+    def post(p):
+        x = info.get(p["school_id"]) or {}
+        return {"id": p["id"], "city": p["city"], "school_id": p["school_id"], "school": p["school_name"],
+                "type": x.get("type"), "role": p["role"], "title": p["title"], "snippet": p["snippet"],
+                "url": p["url"], "source": p["source"], "sources": json.loads(p["sources"]), "location": p["location"],
+                "posted": p["date_posted"].isoformat() if p["date_posted"] else None,
+                "first_seen": _iso(p["first_seen"]), "last_seen": _iso(p["last_seen"]), "run": p["first_run_id"],
+                "still": still(p), "website": x.get("website"), "aff_no": x.get("aff_no"), "head": x.get("head"),
+                "district": x.get("district") or x.get("area"), "instagram": x.get("instagram")}
+
+    cities = []
+    for k, v in CITIES.items():
+        c = {"key": k, "name": v["name"], **(counts.get(k) or {"total": 0, "checked": 0, "read": 0, "websites": 0,
+                                                                "careers": 0, "instagram": 0, "cbse": 0})}
+        cur = rr.get(k) or {}
+        c["rr"] = {"done": int(cur.get("next", 0)), "n": int(cur["n"]), "cycle": int(cur.get("cycle", 1)),
+                   "runs": int(cur.get("runs", 0))} if cur.get("n") else None
+        cities.append(c)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
-        "cities": [{"key": k, "name": v["name"]} for k, v in CITIES.items()],
-        "posts": [{"id": p["id"], "city": p["city"], "school_id": p["school_id"], "school": p["school_name"],
-                   "type": types.get(p["school_id"]), "role": p["role"], "title": p["title"], "snippet": p["snippet"],
-                   "url": p["url"], "source": p["source"], "sources": json.loads(p["sources"]), "location": p["location"],
-                   "posted": p["date_posted"].isoformat() if p["date_posted"] else None,
-                   "first_seen": _iso(p["first_seen"]), "last_seen": _iso(p["last_seen"]), "run": p["first_run_id"],
-                   "still": still(p)}
-                  for p in posts],
-        "schools": [{"id": x["id"], "city": x["city"], "name": x["name"], "area": x["area"], "type": x["type"],
-                     "website": x["website"], "careers": json.loads(x["careers_urls"] or "[]"), "instagram": x["instagram"],
-                     "note": x["discover_note"], "checked": _iso(x["discovered_at"]),
-                     "source": x["source"] or "csv", "aff_no": x["aff_no"], "head": x["head"],
-                     "district": x["district"]} for x in sch],
+        "cities": cities,
+        "posts": [post(p) for p in posts],
         "latest": latest, "running": sorted(running),
     }
 
@@ -225,6 +270,167 @@ def api_schools():
     if _cache.get("schools") is None or now - _cache.get("schools_at", 0) > 60:
         _cache["schools"], _cache["schools_at"] = _build_schools(), now
     return JSONResponse(_cache["schools"], headers={"Cache-Control": "no-store"})
+
+
+DIRECTORY_PAGE = 100
+SCHOOL_TYPES = ("K-12", "International", "Special")
+
+
+def _like(q: str) -> str:
+    return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+@app.get("/api/schools/directory")
+def api_school_directory(city: str = "", q: str = "", district: str = "", type: str = "", page: int = 1,
+                         csv: bool = False):
+    """The schools we track, 100 a page, searched and filtered on the server. Schools with openings in
+    the last 30 days come first. `type` is K-12 / International / Special, or CBSE for directory schools.
+    `districts` lists the districts (with school counts) for the chosen city's filter.
+    With csv=true answers every matching school as a CSV file instead."""
+    from sqlalchemy import func
+    S, P = db.schools, db.school_posts
+    if city and city not in CITIES:
+        raise HTTPException(status_code=400, detail="Unknown city")
+    q = q.strip()[:80]
+    conds = [S.c.active.is_(True)]
+    if city:
+        conds.append(S.c.city == city)
+    if district:
+        conds.append(func.upper(func.coalesce(S.c.district, S.c.area, "")) == district.strip().upper())
+    if type == "CBSE":
+        conds.append(S.c.aff_no.is_not(None))
+    elif type in SCHOOL_TYPES:
+        conds.append(S.c.type == type)
+    elif type:
+        raise HTTPException(status_code=400, detail="Unknown school type")
+    if q:
+        pat = _like(q)
+        conds.append(or_(*(col.ilike(pat, escape="\\") for col in (S.c.name, S.c.area, S.c.district, S.c.aff_no,
+                                                                     S.c.website, S.c.address))))
+    since = datetime.now(UTC) - timedelta(days=30)
+    opens = (select(P.c.school_id, func.count().label("n")).where(P.c.school_id.is_not(None), P.c.first_seen >= since)
+             .group_by(P.c.school_id).subquery())
+    n_open = func.coalesce(opens.c.n, 0)
+    base = select(S, n_open.label("open")).select_from(S.outerjoin(opens, opens.c.school_id == S.c.id)).where(*conds)
+    page = max(1, page)
+    with db.engine.connect() as conn:
+        total = conn.execute(select(func.count()).select_from(S).where(*conds)).scalar() or 0
+        ordered = base.order_by(desc(n_open), S.c.name, S.c.id)
+        if not csv:
+            ordered = ordered.limit(DIRECTORY_PAGE).offset((page - 1) * DIRECTORY_PAGE)
+        rows = conn.execute(ordered).mappings().all()
+        districts = []
+        if city:
+            dcol = func.coalesce(S.c.district, S.c.area)
+            districts = [{"name": d, "schools": n} for d, n in conn.execute(
+                select(dcol, func.count()).where(S.c.active.is_(True), S.c.city == city, dcol.is_not(None), dcol != "")
+                .group_by(dcol).order_by(dcol)).all()]
+
+    def out(x):
+        return {"id": x["id"], "city": x["city"], "name": x["name"], "area": x["area"], "type": x["type"],
+                "website": x["website"], "careers": json.loads(x["careers_urls"] or "[]"), "instagram": x["instagram"],
+                "note": x["discover_note"], "checked": _iso(x["discovered_at"]), "read": _iso(x["careers_read_at"]),
+                "source": x["source"] or "csv", "aff_no": x["aff_no"], "head": x["head"], "district": x["district"],
+                "address": x["address"], "level": x["level"], "open": int(x["open"] or 0)}
+    if csv:
+        import csv as _csv
+        import io
+        buf = io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow(["City", "School", "Area", "District", "Type", "CBSE affiliation", "Principal", "Address",
+                    "Website", "Careers pages", "Instagram", "Openings (30 days)"])
+        for x in map(out, rows):
+            w.writerow([CITIES[x["city"]]["name"] if x["city"] in CITIES else x["city"], x["name"], x["area"],
+                        x["district"], x["type"], x["aff_no"], x["head"], x["address"], x["website"],
+                        " | ".join(x["careers"]), f"https://www.instagram.com/{x['instagram']}/" if x["instagram"] else "",
+                        x["open"]])
+        name = f"cittaa-schools-{city or 'all'}-{date.today().isoformat()}.csv"
+        from fastapi.responses import Response
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+    return JSONResponse({"total": total, "page": page, "per_page": DIRECTORY_PAGE,
+                         "pages": max(1, -(-total // DIRECTORY_PAGE)), "schools": [out(x) for x in rows],
+                         "districts": districts}, headers={"Cache-Control": "no-store"})
+
+
+# ---------- claims: who on the team is working which lead ----------
+CLAIM_STATUSES = ("new", "contacted", "meeting", "won", "lost")
+LOCAL_USER = {"email": "local@localhost", "name": "Local user"}
+
+
+def _user(request: Request) -> dict:
+    u = getattr(request.state, "user", None)
+    if u:
+        return u
+    if auth.required():  # the sign-in middleware should already have stopped this request
+        raise HTTPException(status_code=401, detail="Sign in first")
+    return LOCAL_USER  # local development without sign-in
+
+
+def _claim_out(r) -> dict:
+    return {"post_id": r["post_id"], "email": r["email"], "name": r["name"], "status": r["status"],
+            "note": r["note"], "claimed_at": _iso(r["claimed_at"]), "updated_at": _iso(r["updated_at"])}
+
+
+@app.get("/api/claims")
+def api_claims(request: Request):
+    u = _user(request)
+    C = db.lead_claims
+    with db.engine.connect() as conn:
+        rows = conn.execute(select(C).order_by(desc(C.c.claimed_at))).mappings().all()
+    return JSONResponse({"me": u["email"], "statuses": list(CLAIM_STATUSES), "claims": [_claim_out(r) for r in rows]},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/claims")
+async def api_claim(request: Request):
+    """{post_id, status?, note?, release?}: claim a lead (status "new" unless given), change its status or
+    note, or release it. Only the person who claimed a lead can change or release it (409 otherwise)."""
+    u = _user(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Send JSON")
+    if not isinstance(body, dict) or not isinstance(body.get("post_id"), str):
+        raise HTTPException(status_code=400, detail="post_id is required")
+    pid = body["post_id"][:20]
+    status = body.get("status")
+    if status is not None and status not in CLAIM_STATUSES:
+        raise HTTPException(status_code=400, detail="status must be one of " + ", ".join(CLAIM_STATUSES))
+    note = body.get("note")
+    if note is not None:
+        note = str(note).strip()[:500] or None
+    C, P = db.lead_claims, db.school_posts
+    now = datetime.now(UTC)
+    with db.engine.begin() as conn:
+        if not conn.execute(select(P.c.id).where(P.c.id == pid)).first():
+            raise HTTPException(status_code=404, detail="No such lead")
+        cur = conn.execute(select(C).where(C.c.post_id == pid)).mappings().first()
+        if cur and cur["email"].lower() != u["email"].lower():
+            return JSONResponse({"error": f"Already claimed by {cur['name'] or cur['email']}",
+                                 "claim": _claim_out(cur)}, status_code=409)
+        if body.get("release"):
+            if cur:
+                conn.execute(C.delete().where(C.c.post_id == pid))
+            return {"released": True, "post_id": pid}
+        if cur:
+            vals = {"updated_at": now}
+            if status:
+                vals["status"] = status
+            if "note" in body:
+                vals["note"] = note
+            conn.execute(C.update().where(C.c.post_id == pid).values(**vals))
+        else:
+            try:
+                with conn.begin_nested():
+                    conn.execute(C.insert().values(post_id=pid, email=u["email"], name=u.get("name") or u["email"],
+                                                   claimed_at=now, updated_at=now, status=status or "new", note=note))
+            except IntegrityError:  # someone claimed it a moment ago
+                cur = conn.execute(select(C).where(C.c.post_id == pid)).mappings().first()
+                return JSONResponse({"error": f"Already claimed by {cur['name'] or cur['email']}",
+                                     "claim": _claim_out(cur)}, status_code=409)
+        row = conn.execute(select(C).where(C.c.post_id == pid)).mappings().first()
+    return {"claim": _claim_out(row)}
 
 
 @app.get("/api/jobs")

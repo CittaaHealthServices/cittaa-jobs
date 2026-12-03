@@ -122,6 +122,20 @@ city_runs = Table(
     Column("stats", Text),                                  # JSON per source
 )
 
+lead_claims = Table(  # who on the team is working a lead, so a school isn't contacted twice
+    "lead_claims", meta,
+    Column("post_id", String(20), primary_key=True),       # school_posts.id
+    Column("email", Text, nullable=False),
+    Column("name", Text),
+    Column("claimed_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True)),
+    Column("status", String(12), nullable=False, default="new"),   # new | contacted | meeting | won | lost
+    Column("note", Text),
+)
+
+Index("ix_schools_city_active", schools.c.city, schools.c.active)
+Index("ix_school_posts_school", school_posts.c.school_id)
+
 settings = Table(  # small key/value store, e.g. the key that signs sign-in cookies
     "settings", meta,
     Column("key", String(64), primary_key=True),

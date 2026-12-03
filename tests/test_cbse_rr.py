@@ -331,7 +331,9 @@ def test_api_shows_cbse_details_and_still_listed_by_school(fresh, monkeypatch):
     web._cache["schools"] = None
     with TestClient(web.app) as client:
         body = client.get("/api/schools").json()
-    sch = {s["name"]: s for s in body["schools"]}
+        directory = client.get("/api/schools/directory", params={"city": "hyderabad"}).json()
+    assert "schools" not in body   # the school list is paged separately now
+    sch = {s["name"]: s for s in directory["schools"]}
     assert sch["Oakwood International School"]["aff_no"] == "3630003"
     assert sch["Oakwood International School"]["source"] == "cbse"
     assert sch["Oakwood International School"]["district"] == "HYDERABAD"

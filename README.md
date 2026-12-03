@@ -134,6 +134,20 @@ Emails go through [Resend](https://resend.com) (set `RESEND_API`).
   `HEALTH_ALERT_EMAILS` or the lead-alert recipients. At most one email a day. Send one now with
   `curl -X POST "https://<site>/api/admin/lead-alert?key=$RUN_KEY"` (answers `{"alerted": n}`).
 
+## The page and its API
+
+- **Leads** (`GET /api/schools`): every posting from the last 120 days, newest first, with the school's district,
+  website and CBSE details, plus per-city counts (schools tracked / checked / with website, careers page,
+  Instagram), the round-robin cursor (`rr`: buckets done of n in the current cycle) and the latest run per city.
+  The page groups leads into New today / This week / Earlier, shows hours since first seen, and filters by
+  region, district, role, source (careers page, Instagram, job board, via recruiter) and claim status.
+- **School directory** (`GET /api/schools/directory?city=&district=&type=&q=&page=`): 100 schools a page,
+  searched on the server (name, area, district, CBSE number, website, address), schools with openings in the
+  last 30 days first; `districts` lists the chosen city's districts; `csv=true` downloads every match.
+- **Claims** (`GET /api/claims`, `POST /api/claims {post_id, status?, note?, release?}`): the signed-in team member
+  claims a lead so nobody else contacts the same school; status is new, contacted, meeting, won or lost. Only
+  the person who claimed a lead can change or release it (others get 409 with the owner). Kept in `lead_claims`.
+
 ## Environment variables
 
 - `DATABASE_URL`: set by Railway from the Postgres service.
