@@ -147,14 +147,14 @@ function when(p){
 function cbseLine(s){if(!s||!s.aff_no)return "";
   return `<span class="muted"> · CBSE aff. ${esc(s.aff_no)}${s.head?" · Principal: "+esc(s.head):""}</span>`}
 function card(p){
-  const srcs=p.sources.map((s,i)=>`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${i?"also ":""}${esc(SITE[s.site]||s.site)}</a>`).join("");
+  const srcs=p.sources.map((s,i)=>`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${i?"also ":""}${esc(SITE[s.site]||s.site)}${s.recruiter?" · via recruiter":""}</a>`).join("");
   return `<div class="card ${p.isNew?"new":""}">
     <div>
       <div class="kick">${esc(p.role)} · ${esc(p.school)} · ${esc(CITY[p.city]||p.city)}</div>
       <div class="jt">${esc(p.title)}</div>
       <div class="meta">${esc(p.location||"")}${cbseLine(SCH[p.school_id])}</div>
       ${p.snippet&&p.snippet!==p.title?`<div class="snip">${esc(p.snippet)}</div>`:""}
-      <div class="chips"><span class="srcchip ${esc(p.source)}">${SRC[p.source]||esc(p.source)}</span>${p.type?`<span class="chip">${esc(p.type)}</span>`:""}${p.isNew?'<span class="chip s">New</span>':""}</div>
+      <div class="chips"><span class="srcchip ${esc(p.source)}">${SRC[p.source]||esc(p.source)}</span>${p.type?`<span class="chip">${esc(p.type)}</span>`:""}${p.sources.some(s=>s.recruiter)?'<span class="chip">Via recruiter</span>':""}${p.isNew?'<span class="chip s">New</span>':""}</div>
     </div>
     <div class="side">
       <div class="src">${srcs}</div>

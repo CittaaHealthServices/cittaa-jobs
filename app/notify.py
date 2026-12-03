@@ -1,7 +1,8 @@
 """Emails to the team: a welcome note when someone is given access, and an alert when new leads arrive.
 
 Lead alerts run in a background thread of the web service every LEAD_ALERT_MINUTES (default 30).
-Set LEAD_ALERTS=0 to turn them off.
+Set LEAD_ALERTS=0 to turn them off. The same thread checks the city runs once a day after 09:00 IST
+and emails "Schools Leads: run problems" when a city's last run failed, was partial, or is overdue.
 """
 from __future__ import annotations
 
@@ -249,6 +250,108 @@ def send_lead_alert(now: datetime | None = None) -> int:
     return len(posts)
 
 
+# ---------- run health ----------
+HEALTH_KEY = "health_alert_day"
+HEALTH_HOUR_IST = 9
+STALE_HOURS = 26
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def health_recipients() -> list[str]:
+    env = [e.strip().lower() for e in os.environ.get("HEALTH_ALERT_EMAILS", "").split(",") if e.strip()]
+    return list(dict.fromkeys(env)) if env else lead_alert_recipients()
+
+
+def failing_stages(stats: dict | None) -> list[str]:
+    """Which parts of a city run went wrong, from its stats."""
+    st, out = stats or {}, []
+    if (st.get("cbse") or {}).get("errors"):
+        out.append("cbse")
+    d = st.get("discovery") or {}
+    if d.get("checked") and not d.get("websites"):
+        out.append("discovery")
+    c = st.get("careers") or {}
+    if c.get("schools") and c.get("errors", 0) >= c["schools"]:
+        out.append("careers")
+    ig = st.get("instagram") or {}
+    if ig.get("blocked") or ig.get("error") or ig.get("errors"):
+        out.append("instagram")
+    boards = list((st.get("boards") or {}).values())
+    if boards and all(not b.get("kept") and b.get("failed_searches") for b in boards):
+        out.append("boards")
+    return out
+
+
+def run_problems(now: datetime) -> list[dict]:
+    R = db.city_runs
+    with db.engine.connect() as conn:
+        rows = conn.execute(select(R).where(R.c.started_at >= now - timedelta(days=14)).order_by(R.c.id.desc())).mappings().all()
+    out = []
+    for city, cfg in CITIES.items():
+        mine = [r for r in rows if r["city"] == city]
+        done = next((r for r in mine if r["status"] != "running"), None)
+        running = any(r["status"] == "running" for r in mine)
+        finished = _utc(done["finished_at"]) if done else None
+        stats = json.loads(done["stats"]) if done and done["stats"] else None
+        issues = []
+        if done is None or finished is None or now - finished > timedelta(hours=STALE_HOURS):
+            if not running:
+                issues.append(f"no run finished in the last {STALE_HOURS} hours")
+        if done is not None and done["status"] in ("failed", "partial"):
+            issues.append(f"last run {done['status']}")
+        if issues:
+            out.append({"city": city, "name": cfg["name"], "status": done["status"] if done else "never run",
+                        "finished": finished, "issues": issues, "stages": failing_stages(stats)})
+    return out
+
+
+def _health_email(problems: list[dict]) -> tuple[str, str, str]:
+    subject = "Schools Leads: run problems"
+    rows_html, rows_text = [], []
+    for p in problems:
+        when = p["finished"].astimezone(IST).strftime("%d %b %H:%M IST") if p["finished"] else "never"
+        stages = ", ".join(p["stages"]) or "–"
+        rows_html.append(f'<tr><td style="padding:6px 8px;border-bottom:1px solid #ece9f2"><b>{_esc(p["name"])}</b></td>'
+                         f'<td style="padding:6px 8px;border-bottom:1px solid #ece9f2">{_esc(p["status"])}</td>'
+                         f'<td style="padding:6px 8px;border-bottom:1px solid #ece9f2">{_esc(when)}</td>'
+                         f'<td style="padding:6px 8px;border-bottom:1px solid #ece9f2">{_esc(stages)}</td>'
+                         f'<td style="padding:6px 8px;border-bottom:1px solid #ece9f2">{_esc("; ".join(p["issues"]))}</td></tr>')
+        rows_text.append(f"- {p['name']}: {p['status']}, last finished {when}; failing: {stages}; {'; '.join(p['issues'])}")
+    head = "".join(f'<th style="text-align:left;padding:6px 8px;font-size:12px;color:#8a8494">{h}</th>'
+                   for h in ("City", "Status", "Last finished", "Failing stages", "Problem"))
+    html = _wrap(f'<h1 style="font-size:21px;margin:10px 0 6px">Run problems</h1>'
+                 f'<p style="margin:0 0 14px;color:#55505f">{len(problems)} of {len(CITIES)} cities need a look.</p>'
+                 f'<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px">'
+                 f'<tr>{head}</tr>{"".join(rows_html)}</table>'
+                 f'<p style="margin:24px 0">{_button(site_url(), "Open Schools Leads")}</p>')
+    text = "Run problems:\n" + "\n".join(rows_text) + f"\n\n{site_url()}"
+    return subject, html, text
+
+
+def check_run_health(now: datetime | None = None) -> int:
+    """Once a day after 09:00 IST: email the run problems, if any. Returns how many cities had problems
+    (0 when it was not time yet, already done today, or all is well)."""
+    now = _utc(now) or datetime.now(UTC)
+    local = now.astimezone(IST)
+    if local.hour < HEALTH_HOUR_IST:
+        return 0
+    today = local.date().isoformat()
+    with db.engine.connect() as conn:
+        if _get(conn, HEALTH_KEY) == today:
+            return 0
+    problems = run_problems(now)
+    sent = True
+    if problems:
+        to = health_recipients()
+        sent = bool(to) and mailer.configured() and mailer.send(to, *_health_email(problems))
+        if sent:
+            log.warning("Run problems emailed: %s", ", ".join(p["city"] for p in problems))
+    if sent:   # a failed send is tried again on the next check
+        with db.engine.begin() as conn:
+            _put(conn, HEALTH_KEY, today)
+    return len(problems) if sent else 0
+
+
 def alerts_enabled() -> bool:
     if os.environ.get("LEAD_ALERTS", "1").strip().lower() in ("0", "false", "no", "off"):
         return False
@@ -277,6 +380,10 @@ def start_alert_loop() -> bool:
                 send_lead_alert()
             except Exception:
                 log.exception("Lead alert failed")
+            try:
+                check_run_health()
+            except Exception:
+                log.exception("Run health check failed")
             time.sleep(minutes * 60)
 
     threading.Thread(target=loop, name="lead-alerts", daemon=True).start()

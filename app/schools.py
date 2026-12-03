@@ -1,10 +1,13 @@
 """City runner: tracks openings for the five roles at schools in one city.
 
 Each night it
-  1. finds (once a week, or when new) each listed school's website, careers pages and Instagram account,
-  2. reads every careers page for the five roles,
-  3. reads each school's recent Instagram posts for hiring posts that name the roles,
-  4. searches Indeed, LinkedIn and Naukri in the city and keeps postings whose employer is a school.
+  0. refreshes the city's CBSE directory schools when due (app/cbse.py, every CBSE_REFRESH_DAYS),
+  1. picks tonight's round-robin buckets of schools (BUCKET_SIZE, BUCKETS_PER_RUN) and finds (once a
+     week, or when new) their websites, careers pages and Instagram accounts,
+  2. reads their careers pages for the five roles, plus the "hot" schools' known careers pages,
+  3. reads their recent Instagram posts for hiring posts that name the roles (Apify when APIFY_TOKEN is set),
+  4. searches Indeed, LinkedIn and Naukri city-wide and keeps postings whose employer is a school, or a
+     recruiter hiring for one.
 
 Run with:  python -m app.schools --city hyderabad
 """
@@ -433,17 +436,46 @@ def read_boards(city: str, fetch: Callable, pause: Callable, listed: dict[str, d
                     if not sch:  # also match "Oakridge International School, Gachibowli" to the listed name
                         k = school_key(rec["company"] or "")
                         sch = next((s for key, s in listed.items() if key and len(key) > 8 and (key in k or k in key)), None)
+                    recruiter = False
                     if not sch and not looks_like_school(rec["company"]):
-                        continue
+                        # a placement consultancy hiring for a school is still a lead
+                        sch, recruiter = recruiter_for_school(rec, raw, listed)
+                        if not recruiter:
+                            continue
+                    if recruiter:
+                        name = sch["name"] if sch else f'{rec["company"] or "Recruiter"} (for a school)'
+                        st["recruiter"] = st.get("recruiter", 0) + 1
+                    else:
+                        name = sch["name"] if sch else rec["company"]
                     out.append({"role": rec["role"], "title": rec["title"], "snippet": None, "url": rec["url"],
                                 "id": _pid("board", fingerprint(rec["title"], rec["company"], rec["city"])),
                                 "source": "job_board", "site": site, "date_posted": rec["date_posted"],
-                                "school_id": sch["id"] if sch else None,
-                                "school_name": sch["name"] if sch else rec["company"],
+                                "school_id": sch["id"] if sch else None, "school_name": name,
+                                "recruiter": recruiter,
                                 "location": ", ".join(x for x in (rec["city"], rec["state"]) if x)})
                     st["kept"] += 1
                 pause(random.uniform(30, 50) if site == "linkedin" else random.uniform(4, 9))
     return out, stats
+
+
+RECRUITER_RX = re.compile(
+    r"\b(?:recruit\w*|staffing|placements?|manpower|hr\s+(?:services|solutions|consult\w*)|consultan(?:cy|cies|ts?)|"
+    r"talent\s+(?:acquisition|solutions|search)|executive\s+search|hiring\s+(?:solutions|partners?)|job\s+(?:hub|zone|point))\b",
+    re.I)
+
+
+def recruiter_for_school(rec: dict, raw: dict, listed: dict[str, dict]) -> tuple[dict | None, bool]:
+    """(listed school, True) when a recruiter's posting names one of our schools; (None, True) when it is
+    a recruiter's posting for some school; (None, False) otherwise."""
+    if not RECRUITER_RX.search(rec.get("company") or ""):
+        return None, False
+    desc = raw.get("description") if isinstance(raw.get("description"), str) else ""
+    blob = f'{rec["title"]} {desc[:8000]}'
+    key = school_key(blob)
+    sch = next((s for k, s in listed.items() if k and len(k) > 10 and k in key), None)
+    if sch is not None:
+        return sch, True
+    return None, bool(re.search(r"\bschools?\b", blob, re.I))
 
 
 def board_fetch(site: str, term: str, hours: int, location: str) -> list[dict]:
@@ -461,6 +493,13 @@ def board_fetch(site: str, term: str, hours: int, location: str) -> list[dict]:
 
 
 # ---------- saving ----------
+def _source(p: dict) -> dict:
+    src = {"site": p["site"], "url": p["url"]}
+    if p.get("recruiter"):
+        src["recruiter"] = True   # posted by a recruiter / consultancy hiring for the school
+    return src
+
+
 def save_posts(conn, city: str, posts: list[dict], run_id: int, now: datetime) -> int:
     P = db.school_posts
     new = 0
@@ -470,13 +509,13 @@ def save_posts(conn, city: str, posts: list[dict], run_id: int, now: datetime) -
             conn.execute(P.insert().values(
                 id=p["id"], city=city, school_id=p.get("school_id"), school_name=p["school_name"], role=p["role"],
                 title=p["title"], snippet=p.get("snippet"), url=p["url"], source=p["source"],
-                sources=json.dumps([{"site": p["site"], "url": p["url"]}]), location=p.get("location"),
+                sources=json.dumps([_source(p)]), location=p.get("location"),
                 date_posted=p.get("date_posted"), first_seen=now, last_seen=now, first_run_id=run_id))
             new += 1
         else:
             srcs = json.loads(row["sources"])
             if p["site"] not in {s["site"] for s in srcs}:
-                srcs.append({"site": p["site"], "url": p["url"]})
+                srcs.append(_source(p))
             conn.execute(P.update().where(P.c.id == p["id"]).values(last_seen=now, sources=json.dumps(srcs)))
     return new
 
@@ -686,7 +725,7 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
 
     # 4. job boards
     if not skip_boards:
-        listed = {school_key(s["name"]): s for s in schools}
+        listed = {school_key(s["name"]): s for s in everyone}   # job boards are city-wide, every school
         P = db.school_posts
         with db.engine.connect() as conn:
             have_board = conn.execute(select(P.c.id).where(P.c.city == city, P.c.source == "job_board")).first()
@@ -702,10 +741,12 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         if not conn.execute(select(T.c.value).where(T.c.key == flag)).first():
             conn.execute(P.delete().where(P.c.city == city, P.c.source == "careers"))
             conn.execute(T.insert().values(key=flag, value="1"))
-        for row in conn.execute(select(P.c.id, P.c.school_name, P.c.school_id)
+        for row in conn.execute(select(P.c.id, P.c.school_name, P.c.school_id, P.c.sources)
                                 .where(P.c.city == city, P.c.source == "job_board")).all():
-            # saved before the school filter got stricter; postings matched to a listed school always stay
-            if row.school_id is None and not looks_like_school(row.school_name or ""):
+            # saved before the school filter got stricter; postings matched to a listed school always stay,
+            # and so do recruiters' postings for a school
+            if row.school_id is None and not looks_like_school(row.school_name or "") \
+                    and '"recruiter": true' not in (row.sources or ""):
                 conn.execute(P.delete().where(P.c.id == row.id))
         new = save_posts(conn, city, posts, run_id, finished)
         sources_ok = [bool(stats["careers"]["schools"]), not stats["instagram"]["blocked"]]
