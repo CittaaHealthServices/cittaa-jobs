@@ -30,12 +30,13 @@ const ICON={
 let D=null,POSTS=[],CITY={},CLAIMS=new Map(),ME=null,MYNAME="";
 let IS_ADMIN=false,ADMIN_CITIES=[],ADMIN_OWNER=[];const RUNNING=new Set();
 const PREF_KEY="sl_prefs_v2";
-const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,school:"",schoolName:"",limit:PAGE};
+const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,sort:"new",school:"",schoolName:"",limit:PAGE};
 try{Object.assign(S,JSON.parse(localStorage.getItem(PREF_KEY)||"{}"))}catch(e){}
 S.q="";S.school="";S.schoolName="";S.limit=PAGE;
 if(S.segment!=="university")S.segment="school";
+if(S.sort!=="priority")S.sort="new";
 if(S.view==="admin")S.view="leads";  // admin is confirmed per session via /api/me, not restored blind
-const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,segment:S.segment,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed}))}catch(e){}};
+const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,segment:S.segment,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed,sort:S.sort}))}catch(e){}};
 const SEG_L=()=>S.segment==="university"?"universities":"schools";
 const segWord=n=>S.segment==="university"?(n===1?"institution":"institutions"):(n===1?"school":"schools");
 const segc=c=>S.segment==="university"?(c.uni||{total:0,checked:0,read:0,websites:0,careers:0,instagram:0,cbse:0}):c;
@@ -165,6 +166,52 @@ function renderCities(){
   $("covSub").textContent=`${nf(n)} ${SEG_L()} across ${D.cities.length} regions, read in round-robin buckets every night`;
 }
 
+// ---------- trends ----------
+const DAYMS=864e5;
+const dayDate=s=>new Date(s+"T12:00:00+05:30");
+function hbarRow(label,n,max,cls){
+  const w=Math.max(4,Math.round(100*n/Math.max(1,max)));
+  return `<div class="hbar-row" title="${esc(label+": "+n)}"><span class="hbar-l">${esc(label)}</span><span class="hbar-track"><i class="hbar-fill ${cls?esc(cls):""}" style="width:${w}%"></i></span><span class="hbar-v num">${nf(n)}</span></div>`;
+}
+function renderTrends(){
+  const P=scoped(),today=dayDate(istDay(new Date()));
+  const recent=[];
+  for(const p of P){const da=Math.round((today-dayDate(p.day))/DAYMS);if(da>=0&&da<56)recent.push({p,da})}
+  $("trSub").textContent=`Last 8 weeks · ${SEG_L()}${S.city?" · "+(CITY[S.city]||""):""}`;
+  if(!recent.length){
+    $("charts").innerHTML=`<div class="chart wide"><div class="chart-empty">No openings found in the last 8 weeks yet. Trends build up as the nightly runs collect leads.</div></div>`;return;
+  }
+  const wk=Array(8).fill(0);
+  recent.forEach(({da})=>{const b=Math.floor(da/7);if(b<8)wk[b]++});
+  const wkMax=Math.max(1,...wk),wbars=[];
+  for(let b=7;b>=0;b--){
+    const start=new Date(today-(b*7+6)*DAYMS);
+    const lbl=start.toLocaleDateString("en-IN",{day:"numeric",month:"short",timeZone:IST});
+    wbars.push(`<div class="wbar ${b===0?"cur":""}" title="${esc(wk[b]+" new · week of "+lbl)}"><span class="wv num">${wk[b]||""}</span><i style="height:${Math.round(100*wk[b]/wkMax)}%"></i><span class="wl">${esc(lbl)}</span></div>`);
+  }
+  const srcOrder=["careers","instagram","job_board","recruiter"],srcCount={};
+  recent.forEach(({p})=>{const k=p.recruiter?"recruiter":p.source;srcCount[k]=(srcCount[k]||0)+1});
+  const srcMax=Math.max(1,...srcOrder.map(k=>srcCount[k]||0));
+  const srcBars=srcOrder.filter(k=>srcCount[k]).map(k=>hbarRow(SRC[k]||k,srcCount[k],srcMax,k)).join("")||'<div class="chart-empty">None in this window</div>';
+  const roleCount={};recent.forEach(({p})=>{if(p.role)roleCount[p.role]=(roleCount[p.role]||0)+1});
+  const roleMax=Math.max(1,...ROLES.map(r=>roleCount[r]||0));
+  const roleBars=ROLES.filter(r=>roleCount[r]).map(r=>hbarRow(r,roleCount[r],roleMax)).join("")||'<div class="chart-empty">None in this window</div>';
+  $("charts").innerHTML=`
+    <div class="chart wide"><h3>New openings<span class="csub">Per week, last 8 weeks</span></h3><div class="wbars">${wbars.join("")}</div></div>
+    <div class="chart"><h3>By source<span class="csub">Where we found them</span></h3><div class="hbars">${srcBars}</div></div>
+    <div class="chart"><h3>By role<span class="csub">Which roles are hiring</span></h3><div class="hbars">${roleBars}</div></div>`;
+}
+function priorityScore(p){
+  let s=0;
+  if(p.hours<24)s+=50;else if(p.hours<72)s+=32;else if(p.days<7)s+=16;else if(p.days<30)s+=6;
+  if(!claimOf(p))s+=25;
+  if(p.still!==false)s+=10;
+  if(p.source==="careers")s+=8;else if(p.source==="instagram")s+=4;
+  if(!p.recruiter)s+=6;
+  if(p.website)s+=4;
+  return s;
+}
+
 // ---------- filters ----------
 function opt(v,l,cur){return `<option value="${esc(v)}" ${v===cur?"selected":""}>${esc(l)}</option>`}
 function fillSelects(){
@@ -264,6 +311,7 @@ function empty(h,p,btn,act){return `<div class="empty"><span class="ic">${ICON.s
 function renderList(){
   const rows=POSTS.filter(p=>match(p));
   if(S.view==="mine")rows.sort((a,b)=>STATUSES.indexOf(claimOf(a).status)-STATUSES.indexOf(claimOf(b).status)||a.hours-b.hours);
+  else if(S.sort==="priority")rows.sort((a,b)=>priorityScore(b)-priorityScore(a)||a.hours-b.hours);
   const w=POSTS.filter(p=>match(p,"win"));
   $("cToday").textContent=w.filter(p=>p.isToday).length;$("c7").textContent=w.filter(p=>p.days<7).length;
   $("c30").textContent=w.filter(p=>p.days<30).length;$("cAll").textContent=w.length;
@@ -272,9 +320,14 @@ function renderList(){
   $("result").textContent=rows.length?`${nf(rows.length)} lead${rows.length===1?"":"s"} at ${nf(schools)} ${segWord(schools)}`:"";
   $("schoolChip").innerHTML=S.school?`<span class="fchip">${esc(S.schoolName||"One school")}<button type="button" data-clearschool aria-label="Show every school">${ICON.x}</button></span>`:"";
   if(!rows.length){$("list").innerHTML=emptyState();$("moreBtn").hidden=true;return}
-  const counts={};rows.forEach(p=>{const g=groupOf(p);counts[g]=(counts[g]||0)+1});
-  let html="",cur=null;
-  rows.slice(0,S.limit).forEach(p=>{const g=groupOf(p);if(g!==cur){html+=`<h2 class="group">${esc(g)}<span class="n">${counts[g]}</span></h2>`;cur=g}html+=card(p)});
+  let html="";
+  if(S.view!=="mine"&&S.sort==="priority"){
+    html=`<h2 class="group">Priority order<span class="n">${nf(rows.length)}</span></h2>`+rows.slice(0,S.limit).map(card).join("");
+  }else{
+    const counts={};rows.forEach(p=>{const g=groupOf(p);counts[g]=(counts[g]||0)+1});
+    let cur=null;
+    rows.slice(0,S.limit).forEach(p=>{const g=groupOf(p);if(g!==cur){html+=`<h2 class="group">${esc(g)}<span class="n">${counts[g]}</span></h2>`;cur=g}html+=card(p)});
+  }
   $("list").innerHTML=html;
   $("moreBtn").hidden=rows.length<=S.limit;$("moreBtn").textContent=`Show more leads (${nf(rows.length-S.limit)} left)`;
 }
@@ -304,12 +357,14 @@ function render(){
   $("segTabs").hidden=!segShown;
   if(segShown)document.querySelectorAll("#segTabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.seg===S.segment)));
   $("kpis").hidden=!desk;document.querySelector(".overview").hidden=v!=="leads";
+  $("trends").hidden=v!=="leads";
   $("tabs").hidden=v==="mine";$("unclaimed").closest(".toggle").hidden=v==="mine";
+  $("sortSel").closest(".sortwrap").hidden=v==="mine";$("sortSel").value=S.sort;
   renderHead();
   if(v==="admin"){loadAdmin();return}
   if(v==="schools"){loadDir();return}
   if(v==="contacts"){loadContacts();return}
-  renderHealth();renderKpis();if(v==="leads")renderCities();renderList();
+  renderHealth();renderKpis();if(v==="leads"){renderCities();renderTrends()}renderList();
 }
 function setView(v){S.view=v;S.limit=PAGE;if(v!=="leads")S.status=S.status==="mine"?"":S.status;savePrefs();fillSelects();render();window.scrollTo({top:0})}
 function setSegment(seg){
@@ -520,6 +575,7 @@ document.addEventListener("change",async e=>{
   const map={fCity:"city",fDistrict:"district",fRole:"role",fSrc:"src",fStatus:"status"};
   if(map[t.id]){S[map[t.id]]=t.value;if(t.id==="fCity"){S.district="";fillSelects()}S.limit=PAGE;savePrefs();render();return}
   if(t.id==="unclaimed"){S.unclaimed=t.checked;S.limit=PAGE;savePrefs();render();return}
+  if(t.id==="sortSel"){S.sort=t.value;S.limit=PAGE;savePrefs();renderList();return}
   if(t.id==="dCity"){DS.city=t.value;DS.district="";DS.page=1;loadDir();return}
   if(t.id==="dDistrict"){DS.district=t.value;DS.page=1;loadDir();return}
   if(t.id==="dType"){DS.type=t.value;DS.page=1;loadDir();return}

@@ -6,6 +6,7 @@
 <title>Schools Leads · Cittaa</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#5d468e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235d468e'/%3E%3Cpath d='M22 11.2a7 7 0 100 9.6' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Manrope:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
@@ -275,11 +276,37 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#2f3437;color:#fff;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;max-width:calc(100vw - 32px)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 
+/* ---------- trends / charts ---------- */
+.trends{margin-bottom:var(--s4)}
+.charts{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:var(--s6);padding:var(--s5)}
+.chart{min-width:0}
+.chart h3{font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:var(--co-muted);font-weight:700;margin:0 0 2px}
+.chart .csub{display:block;font-size:12px;color:var(--co-faint);font-weight:500;margin-bottom:var(--s4)}
+.wbars{display:flex;align-items:flex-end;gap:5px;height:140px}
+.wbar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;min-width:0;height:100%}
+.wbar i{display:block;width:72%;max-width:28px;background:var(--co-purple);border-radius:4px 4px 0 0;min-height:2px}
+.wbar.cur i{background:var(--co-purple-deep)}
+.wbar .wv{font-size:11px;font-weight:700;color:var(--co-ink);font-variant-numeric:tabular-nums;line-height:1}
+.wbar .wl{font-size:10px;color:var(--co-faint);white-space:nowrap;letter-spacing:.2px}
+.hbars{display:flex;flex-direction:column;gap:9px}
+.hbar-row{display:grid;grid-template-columns:116px 1fr 30px;align-items:center;gap:var(--s3);font-size:12.5px}
+.hbar-l{color:var(--co-muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbar-track{height:15px;background:var(--co-line-2);border-radius:999px;overflow:hidden}
+.hbar-fill{display:block;height:100%;border-radius:999px;background:var(--co-purple);min-width:2px}
+.hbar-fill.careers{background:var(--co-teal)}.hbar-fill.instagram{background:var(--co-salmon)}
+.hbar-fill.job_board{background:var(--co-purple)}.hbar-fill.recruiter{background:var(--co-amber)}
+.hbar-v{text-align:right;font-weight:700;color:var(--co-ink);font-variant-numeric:tabular-nums}
+.chart-empty{color:var(--co-faint);font-size:13px;padding:var(--s6) 0;text-align:center}
+.sortwrap{display:inline-flex;align-items:center}
+select.sortsel{height:34px;width:auto;min-width:148px;font-size:13px;font-weight:600;color:var(--co-ink)}
+
 /* ---------- responsive ---------- */
 @media (max-width:1180px){
   .toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}
   .toolbar .search{grid-column:1/-1}
   .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .charts{grid-template-columns:1fr 1fr;gap:var(--s5)}
+  .chart.wide{grid-column:1/-1}
   .crow{grid-template-columns:minmax(120px,1fr) minmax(160px,1.6fr) minmax(110px,1fr) 110px}
   .crow .runcol{display:none}
 }
@@ -313,6 +340,7 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
   .logo{font-size:22px}.brand{gap:10px}
   h1{font-size:23px}
   .kpis{grid-template-columns:1fr 1fr;gap:var(--s2)}
+  .charts{grid-template-columns:1fr;gap:var(--s4)}
   .kpi{padding:var(--s3)}
   .kpi .v{font-size:28px}
   .kpi .d{white-space:normal}
@@ -373,6 +401,10 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
     <div class="kpis" id="kpis">
       <div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div>
     </div>
+    <section class="panel trends" id="trends" aria-labelledby="trTitle" hidden>
+      <div class="phead"><h2 id="trTitle">Trends</h2><span class="sub" id="trSub">Last 8 weeks</span></div>
+      <div class="charts" id="charts"></div>
+    </section>
     <div class="overview">
       <div id="banner"></div>
       <section class="panel" aria-labelledby="covTitle">
@@ -402,6 +434,8 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
         <button data-win="all">All<span class="c" id="cAll"></span></button>
       </div>
       <label class="toggle"><input type="checkbox" id="unclaimed"> Unclaimed only</label>
+      <label class="sortwrap"><span class="sr">Sort leads</span>
+        <select class="input sortsel" id="sortSel" aria-label="Sort leads"><option value="new">Newest first</option><option value="priority">Priority</option></select></label>
       <span id="schoolChip"></span>
       <span class="spacer"></span>
       <span class="result" id="result" aria-live="polite"></span>
