@@ -149,6 +149,16 @@ settings = Table(  # small key/value store, e.g. the key that signs sign-in cook
     Column("value", Text, nullable=False),
 )
 
+team_members = Table(  # who may sign in and who is an admin; managed from the Admin area in the app
+    "team_members", meta,
+    Column("email", String(200), primary_key=True),        # lower-cased
+    Column("name", Text, nullable=False),
+    Column("is_admin", Boolean, nullable=False, default=False),
+    Column("active", Boolean, nullable=False, default=True),
+    Column("added_by", Text),                               # email of the admin who added them
+    Column("added_at", DateTime(timezone=True)),
+)
+
 
 def _add_missing_columns() -> None:
     """create_all() makes missing tables but never changes existing ones: add any column the code
@@ -172,6 +182,12 @@ def _add_missing_columns() -> None:
 def init() -> None:
     meta.create_all(engine)
     _add_missing_columns()
+    try:
+        from . import team
+        team.ensure_seeded()
+    except Exception:  # noqa: BLE001  (the app still runs on the env/default list if seeding fails)
+        import logging
+        logging.getLogger("db").warning("team seed skipped", exc_info=True)
 
 
 def get_setting(conn, key: str, default=None):

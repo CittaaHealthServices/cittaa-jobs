@@ -250,6 +250,18 @@ table.sch .nm{font-weight:600}
 .odraft .subj b{color:var(--co-ink);font-weight:600}
 .odraft pre{margin:0;padding:10px var(--s4) var(--s4);white-space:pre-wrap;word-break:break-word;font:13.5px/1.5 Satoshi,Manrope,ui-sans-serif,system-ui,sans-serif;color:var(--co-ink)}
 
+/* admin */
+.admin-panel{margin-bottom:var(--s4)}
+.runcities{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:var(--s3);padding:var(--s4) var(--s5)}
+.runcity{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);border:1px solid var(--co-line);border-radius:var(--r);padding:10px 12px;font-size:14px;font-weight:600}
+.runcity small{display:block;font-weight:400;color:var(--co-muted);font-size:12px}
+.runcity .btn{height:32px}
+.runcity.on{border-color:var(--co-purple);background:var(--co-purple-wash)}
+.addrow{display:grid;grid-template-columns:minmax(200px,1.4fr) minmax(140px,1fr) auto auto;gap:var(--s2);padding:var(--s4) var(--s5);border-bottom:1px solid var(--co-line-2);align-items:center}
+.adminwarn{margin:0;padding:10px var(--s5);font-size:13px;color:var(--co-red);background:var(--co-red-soft)}
+.rolepill{font-size:11px;font-weight:700;border-radius:999px;padding:1px 9px;background:var(--co-purple-soft);color:var(--co-purple-deep);text-transform:uppercase;letter-spacing:.5px}
+@media (max-width:640px){.addrow{grid-template-columns:1fr 1fr}.addrow .input:first-child{grid-column:1/-1}}
+
 /* dialog + toast */
 dialog{border:0;border-radius:var(--r-lg);padding:0;width:min(440px,calc(100vw - 32px));box-shadow:0 24px 64px -16px rgba(47,52,55,.35);color:var(--co-ink)}
 dialog#odlg{width:min(600px,calc(100vw - 32px))}
@@ -336,6 +348,7 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
       <button data-view="mine">My pipeline <span class="cnt" id="mineCount" hidden></span></button>
       <button data-view="schools">Directory</button>
       <button data-view="contacts">Call sheet</button>
+      <button data-view="admin" id="adminNav" hidden>Admin</button>
     </nav>
     <div class="hright">
       <span class="health" id="health" title="Run health"><span class="hdot" id="hdot"></span><span class="lbl" id="hlbl">Loading…</span></span>
@@ -421,6 +434,23 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
       <a class="btn" id="ccsv" href="/api/contacts?csv=true"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>CSV</a>
     </div>
     <div class="panel tablewrap" id="contacts"><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
+  </section>
+
+  <section id="adminSec" aria-label="Admin" hidden>
+    <section class="panel admin-panel" aria-labelledby="runTitle">
+      <div class="phead"><h2 id="runTitle">Run a city now</h2><span class="sub">Starts a collection immediately, like the nightly 11:30 PM run. Safe to click — a city already running is skipped.</span></div>
+      <div class="runcities" id="runCities"></div>
+    </section>
+    <section class="panel admin-panel" aria-labelledby="teamTitle">
+      <div class="phead"><h2 id="teamTitle">Team access</h2><span class="sub">Who can sign in. Admins can add or remove people and grant admin.</span></div>
+      <form class="addrow" id="addMember" autocomplete="off">
+        <input class="input" id="amEmail" type="email" placeholder="name@cittaa.in" aria-label="Email" required>
+        <input class="input" id="amName" type="text" placeholder="Name (optional)" aria-label="Name">
+        <label class="toggle"><input type="checkbox" id="amAdmin"> Admin</label>
+        <button class="btn primary" type="submit">Add</button>
+      </form>
+      <div class="tablewrap" id="teamTable"><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
+    </section>
   </section>
 </main>
 
