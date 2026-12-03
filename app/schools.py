@@ -99,7 +99,7 @@ def sync_list(city: str) -> None:
     with db.engine.begin() as conn:
         have = {r["id"]: r for r in conn.execute(select(S).where(S.c.city == city)).mappings()}
         for sid, r in listed.items():
-            vals = dict(city=city, name=r["name"], area=r["area"], type=r["type"], active=True)
+            vals = dict(city=city, name=r["name"], area=r["area"], type=r["type"], active=True, source="csv")
             if sid in have:
                 if r["website"] and r["website"] != (have[sid]["website"] or ""):
                     vals |= dict(website=r["website"], discovered_at=None)  # list changed: look again
@@ -107,11 +107,13 @@ def sync_list(city: str) -> None:
             else:
                 conn.execute(S.insert().values(id=sid, website=r["website"] or None, **vals))
         for sid in set(have) - set(listed):
-            conn.execute(S.update().where(S.c.id == sid).values(active=False))
+            # only rows that came from the list; CBSE directory rows are kept up to date by app.cbse
+            if (have[sid]["source"] or "csv") == "csv":
+                conn.execute(S.update().where(S.c.id == sid).values(active=False))
 
 
 # ---------- discovery ----------
-SEARCH_GIVE_UP = 3  # DuckDuckGo failures in a row before searches are skipped for the rest of the run
+SEARCH_GIVE_UP = 3  # failures in a row before a search engine is skipped for the rest of the run
 
 
 def _set(obj, name: str, value) -> None:
@@ -121,22 +123,39 @@ def _set(obj, name: str, value) -> None:
         pass
 
 
-def search_links(http: Http, query: str) -> list[str]:
-    """Result links from DuckDuckGo's plain HTML results page.
+def _bing_target(href: str) -> str:
+    """Bing sometimes wraps results in a click-tracking link (bing.com/ck/a?...&u=a1<base64 url>)."""
+    import base64
+    if "bing.com/ck/a" not in href:
+        return href
+    u = urllib.parse.parse_qs(urllib.parse.urlsplit(href).query).get("u", [""])[0]
+    if u.startswith("a1"):
+        try:
+            b = u[2:]
+            return base64.urlsafe_b64decode(b + "=" * (-len(b) % 4)).decode("utf-8", "replace")
+        except (ValueError, UnicodeError):
+            return ""
+    return ""
 
-    DuckDuckGo often times out from cloud servers (Railway), so after a few failures in a row it stops
-    asking for the rest of the run instead of waiting on a timeout for every school."""
-    fails = getattr(http, "search_fails", 0)
-    if fails >= SEARCH_GIVE_UP:
-        raise RuntimeError("search unavailable this run")
-    try:
-        r = http.get("https://html.duckduckgo.com/html/", params={"q": query}, timeout=10)
-        if r.status_code != 200:
-            raise RuntimeError(f"search returned {r.status_code}")
-    except Exception:
-        _set(http, "search_fails", fails + 1)
-        raise
-    _set(http, "search_fails", 0)
+
+def _bing(http: Http, query: str) -> list[str]:
+    r = http.get("https://www.bing.com/search", params={"q": query, "setlang": "en-IN"}, timeout=12)
+    if r.status_code != 200:
+        raise RuntimeError(f"bing returned {r.status_code}")
+    out = []
+    for block in re.findall(r'<li[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>(.*?)</li>', r.text, re.S):
+        m = re.search(r'<h2[^>]*>\s*<a[^>]*?href="([^"]+)"', block, re.S)
+        if m:
+            href = _bing_target(m.group(1).replace("&amp;", "&"))
+            if href.startswith("http"):
+                out.append(href)
+    return out
+
+
+def _duckduckgo(http: Http, query: str) -> list[str]:
+    r = http.get("https://html.duckduckgo.com/html/", params={"q": query}, timeout=10)
+    if r.status_code != 200:
+        raise RuntimeError(f"duckduckgo returned {r.status_code}")
     out = []
     for href in re.findall(r'class="result__a"[^>]*href="([^"]+)"', r.text):
         href = href.replace("&amp;", "&")
@@ -145,6 +164,35 @@ def search_links(http: Http, query: str) -> list[str]:
         if href.startswith("http"):
             out.append(href)
     return out
+
+
+SEARCH_ENGINES = [("bing", _bing), ("duckduckgo", _duckduckgo)]
+
+
+def search_links(http: Http, query: str) -> list[str]:
+    """Result links for a web search: Bing first (it answers from Railway; DuckDuckGo mostly doesn't),
+    DuckDuckGo when Bing fails or finds nothing. An engine that fails a few times in a row is skipped for
+    the rest of the run, so a blocked engine doesn't cost a timeout for every school."""
+    errors = []
+    for name, engine in SEARCH_ENGINES:
+        attr = f"search_fails_{name}"
+        fails = getattr(http, attr, 0)
+        if fails >= SEARCH_GIVE_UP:
+            errors.append(f"{name} skipped")
+            continue
+        try:
+            links = engine(http, query)
+        except Exception as e:  # noqa: BLE001
+            _set(http, attr, fails + 1)
+            errors.append(str(e) or type(e).__name__)
+            continue
+        _set(http, attr, 0)
+        if links:
+            return links
+        errors.append(f"{name}: no results")
+    if all(e.endswith("no results") for e in errors):
+        return []
+    raise RuntimeError("search unavailable: " + "; ".join(errors))
 
 
 WIKI_UA = "CittaaJobsBot/1.0 (https://schoolleads.cittaahealth.com; cittaagroups@gmail.com)"
@@ -203,6 +251,8 @@ def discover(http: Http, school: dict) -> dict:
     """Website, careers pages and Instagram handle for one school."""
     notes, city_name = [], CITIES[school["city"]]["name"]
     website = school.get("website")
+    # a CBSE directory school whose website the directory gives needs no web searches at all
+    no_search = bool(school.get("source") == "cbse" and website)
     if not website:
         try:
             website = wiki_website(http, school["name"], city_name)
@@ -248,7 +298,7 @@ def discover(http: Http, school: dict) -> dict:
                 notes.append(f"website answered {r.status_code}")
         except Exception as e:
             notes.append(f"website unreachable ({type(e).__name__})")
-    if not instagram:
+    if not instagram and not no_search:
         try:
             instagram = _instagram_from_links(search_links(http, f'site:instagram.com {school["name"]} {city_name}'))
         except Exception as e:
@@ -432,8 +482,85 @@ def save_posts(conn, city: str, posts: list[dict], run_id: int, now: datetime) -
 
 
 # ---------- the run ----------
+def bucket_size() -> int:
+    try:
+        return max(1, int(os.environ.get("BUCKET_SIZE", "60")))
+    except ValueError:
+        return 60
+
+
+def buckets_per_run() -> list[int]:
+    """BUCKETS_PER_RUN, e.g. "4,5": run 1 takes 4 buckets, run 2 takes 5, run 3 takes 4 ..."""
+    out = []
+    for x in os.environ.get("BUCKETS_PER_RUN", "4,5").split(","):
+        try:
+            if int(x) > 0:
+                out.append(int(x))
+        except ValueError:
+            pass
+    return out or [4, 5]
+
+
+def assign_buckets(schools: list[dict], n: int) -> dict[str, int]:
+    """Bucket of each school: schools sorted by (district, id) and cut into n runs of equal size, so a
+    night's buckets stay geographically together. Schools without a district (only on data/schools.csv)
+    come first. A school moves only when schools are added or removed before it in that order."""
+    order = sorted(schools, key=lambda s: ((s.get("district") or "").upper(), s["id"]))
+    total = len(order) or 1
+    return {s["id"]: i * n // total for i, s in enumerate(order)}
+
+
+def pick_buckets(city: str, schools: list[dict]) -> tuple[dict, dict]:
+    """Tonight's buckets for a city, round-robin. Saves each school's bucket on its row and the
+    cursor in settings `rr:<city>` ({"next", "cycle", "n", "runs"}); the cursor moves on at once, so a
+    run that dies part-way doesn't hold the next buckets back for ever."""
+    import math
+    n = max(1, math.ceil(len(schools) / bucket_size()))
+    key = f"rr:{city}"
+    S = db.schools
+    with db.engine.begin() as conn:
+        cur = db.get_setting(conn, key, None) or {}
+        nxt, cycle, runs = int(cur.get("next", 0)), int(cur.get("cycle", 1)), int(cur.get("runs", 0))
+        if cur.get("n") and int(cur["n"]) != n:
+            nxt = (nxt * n) // int(cur["n"])   # list grew or shrank: keep the same place in the cycle
+        nxt %= n
+        sizes = buckets_per_run()
+        take = min(sizes[runs % len(sizes)], n)
+        chosen = [(nxt + i) % n for i in range(take)]
+        after = nxt + take
+        cursor = {"next": after % n, "cycle": cycle + after // n, "n": n, "runs": runs + 1}
+        db.put_setting(conn, key, cursor)
+        buckets = assign_buckets(schools, n)
+        for s in schools:
+            b = buckets[s["id"]]
+            if s.get("bucket") != b:
+                conn.execute(S.update().where(S.c.id == s["id"]).values(bucket=b))
+            s["bucket"] = b
+    return {"buckets": chosen, "n": n, "cycle": cycle}, cursor
+
+
+HOT_DAYS = 30
+
+
+def hot_school_ids(city: str, schools: list[dict], now: datetime) -> set[str]:
+    """Schools worth a look every night: a posting first seen in the last 30 days, or a careers page
+    that has had one of our roles on it (still seen in the last 120 days)."""
+    P = db.school_posts
+    with db.engine.connect() as conn:
+        recent = {r[0] for r in conn.execute(select(P.c.school_id).where(
+            P.c.city == city, P.c.school_id.is_not(None), P.c.first_seen >= now - timedelta(days=HOT_DAYS)))}
+        hits = {r[0] for r in conn.execute(select(P.c.school_id).where(
+            P.c.city == city, P.c.source == "careers", P.c.school_id.is_not(None),
+            P.c.last_seen >= now - timedelta(days=120)))}
+    ids = {s["id"] for s in schools}
+    with_pages = {s["id"] for s in schools if json.loads(s.get("careers_urls") or "[]")}
+    return (recent & ids) | (hits & with_pages)
+
+
 def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, pause: Callable = time.sleep,
-        skip_boards: bool = False) -> dict:
+        skip_boards: bool = False, cbse_refresh: Callable | None = None, apify_poster: Callable | None = None) -> dict:
+    """One night's run for a city. `cbse_refresh` (tests) replaces the CBSE directory import; by default it
+    runs when the city's last import is older than CBSE_REFRESH_DAYS. Pass False to skip it."""
     if city not in CITIES:
         raise SystemExit(f"Unknown city {city!r}; use one of {', '.join(CITIES)}")
     db.init()
@@ -448,14 +575,33 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         run_id = conn.execute(R.insert().values(city=city, started_at=now, status="running", first=first)).inserted_primary_key[0]
 
     sync_list(city)
-    S = db.schools
-    with db.engine.connect() as conn:
-        schools = [dict(r) for r in conn.execute(select(S).where(S.c.city == city, S.c.active.is_(True))).mappings()]
     stats = {"discovery": {"checked": 0, "websites": 0, "careers_pages": 0, "instagram": 0},
              "careers": {"schools": 0, "kept": 0, "errors": 0},
              "instagram": {"schools": 0, "kept": 0, "blocked": None}}
+    if cbse_refresh is None:
+        from . import cbse
+        if cbse.due(city):
+            cbse_refresh = cbse.refresh
+    if cbse_refresh:
+        try:
+            stats["cbse"] = cbse_refresh(city)
+        except Exception as e:  # noqa: BLE001  (the directory is a bonus; the run goes on without it)
+            log.warning("CBSE import failed: %s", e)
+            stats["cbse"] = {"errors": [f"{type(e).__name__}: {str(e)[:200]}"]}
+    S = db.schools
+    with db.engine.connect() as conn:
+        everyone = [dict(r) for r in conn.execute(select(S).where(S.c.city == city, S.c.active.is_(True))).mappings()]
+    rr, cursor = pick_buckets(city, everyone)
+    hot = hot_school_ids(city, everyone, now)
+    schools = [s for s in everyone if s["bucket"] in rr["buckets"]]
+    in_turn = {s["id"] for s in schools}
+    hot_only = [s for s in everyone if s["id"] in hot and s["id"] not in in_turn]
+    rr |= {"schools": len(schools), "hot": len(hot_only), "total": len(everyone)}
+    stats["rr"] = rr
+    log.info("Round-robin: buckets %s of %d (cycle %d), %d schools + %d hot ones", rr["buckets"], rr["n"],
+             rr["cycle"], len(schools), len(hot_only))
 
-    # 1. discovery
+    # 1. discovery (this run's buckets only)
     for s in schools:
         d = s.get("discovered_at")
         if d is not None and d.tzinfo is None:
@@ -463,22 +609,27 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         if d and s.get("website") and now - d < timedelta(days=REDISCOVER_DAYS):
             continue  # schools without a website yet are looked up again on every run
         found = discover(http, s)
+        if not found["instagram"] and s.get("instagram"):
+            found["instagram"] = s["instagram"]   # a handle found before stays when tonight's look finds none
         s.update(found)
         stats["discovery"]["checked"] += 1
         with db.engine.begin() as conn:
             conn.execute(S.update().where(S.c.id == s["id"]).values(discovered_at=datetime.now(UTC), **found))
         log.info("found %-45s site=%s careers=%d ig=%s %s", s["name"][:45], found["website"],
                  len(json.loads(found["careers_urls"])), found["instagram"], found["discover_note"] or "")
-    stats["discovery"]["websites"] = sum(1 for s in schools if s.get("website"))
-    stats["discovery"]["careers_pages"] = sum(1 for s in schools if json.loads(s.get("careers_urls") or "[]"))
-    stats["discovery"]["instagram"] = sum(1 for s in schools if s.get("instagram"))
+    # counts for the whole city, so the status line shows coverage rather than tonight's slice
+    stats["discovery"]["websites"] = sum(1 for s in everyone if s.get("website"))
+    stats["discovery"]["careers_pages"] = sum(1 for s in everyone if json.loads(s.get("careers_urls") or "[]"))
+    stats["discovery"]["instagram"] = sum(1 for s in everyone if s.get("instagram"))
 
     posts: list[dict] = []
-    # 2. careers pages
-    for s in schools:
+    # 2. careers pages: this run's buckets, plus the hot schools' known pages (cheap, and likely to post again)
+    for s in schools + hot_only:
         if not json.loads(s.get("careers_urls") or "[]"):
             continue
         found, err = read_careers(http, s)
+        with db.engine.begin() as conn:
+            conn.execute(S.update().where(S.c.id == s["id"]).values(careers_read_at=datetime.now(UTC)))
         stats["careers"]["schools"] += 1
         stats["careers"]["errors"] += bool(err)
         for p in found:
@@ -488,9 +639,21 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
 
     # 3. Instagram: off unless INSTAGRAM=on (logged-out reading is refused from cloud servers).
     #    When on, it stops for the night at the first block so the requests stay polite.
+    #    With APIFY_TOKEN set, Apify's Instagram scraper reads them instead (within a monthly budget).
     today = datetime.now(UTC).date()
     instagram_on = os.environ.get("INSTAGRAM", "off").lower() == "on"
-    stats["instagram"]["enabled"] = instagram_on
+    if os.environ.get("APIFY_TOKEN", "").strip():
+        from . import apify_ig
+        instagram_on = False
+        try:
+            found, stats["instagram"] = apify_ig.read_schools(city, schools, poster=apify_poster)
+            posts += found
+        except Exception as e:  # noqa: BLE001
+            log.warning("Apify Instagram step failed: %s", apify_ig.redact(str(e)))
+            stats["instagram"] = {"via": "apify", "enabled": True, "error": apify_ig.redact(str(e))[:200],
+                                  "blocked": None, "schools": 0, "kept": 0}
+    else:
+        stats["instagram"]["enabled"] = instagram_on
     for s in schools:
         if not instagram_on or not s.get("instagram") or stats["instagram"]["blocked"]:
             continue

@@ -79,6 +79,15 @@ schools = Table(
     Column("discovered_at", DateTime(timezone=True)),
     Column("discover_note", Text),                          # what discovery found or couldn't find
     Column("active", Boolean, default=True),
+    # from the CBSE affiliated-schools directory (app/cbse.py); null for rows only on data/schools.csv
+    Column("source", String(10)),                           # csv | cbse
+    Column("aff_no", String(20)),                           # CBSE affiliation number
+    Column("head", Text),                                   # head / principal named in the directory
+    Column("address", Text),
+    Column("level", Text),                                  # e.g. Senior Secondary Level
+    Column("district", Text),
+    Column("bucket", Integer),                              # round-robin bucket within the city (schools.run)
+    Column("careers_read_at", DateTime(timezone=True)),     # last time its careers pages were read
 )
 
 school_posts = Table(
@@ -120,5 +129,47 @@ settings = Table(  # small key/value store, e.g. the key that signs sign-in cook
 )
 
 
+def _add_missing_columns() -> None:
+    """create_all() makes missing tables but never changes existing ones: add any column the code
+    knows about that an older database lacks (all such columns are nullable). Safe to run every time."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    existing = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table in meta.sorted_tables:
+            if table.name not in existing:
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in have:
+                    ddl = col.type.compile(dialect=engine.dialect)
+                    # several city runners may start together: IF NOT EXISTS keeps Postgres from tripping
+                    guard = "IF NOT EXISTS " if engine.dialect.name == "postgresql" else ""
+                    conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {guard}{col.name} {ddl}"))
+
+
 def init() -> None:
     meta.create_all(engine)
+    _add_missing_columns()
+
+
+def get_setting(conn, key: str, default=None):
+    """A JSON value from the settings table."""
+    import json
+    from sqlalchemy import select
+    row = conn.execute(select(settings.c.value).where(settings.c.key == key)).first()
+    if not row:
+        return default
+    try:
+        return json.loads(row[0])
+    except ValueError:
+        return row[0]
+
+
+def put_setting(conn, key: str, value) -> None:
+    import json
+    from sqlalchemy import select
+    if conn.execute(select(settings.c.key).where(settings.c.key == key)).first():
+        conn.execute(settings.update().where(settings.c.key == key).values(value=json.dumps(value)))
+    else:
+        conn.execute(settings.insert().values(key=key, value=json.dumps(value)))
