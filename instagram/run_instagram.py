@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import random
+import re
 import sys
 import tempfile
 import time
@@ -91,7 +92,10 @@ def fetch(session, url: str, dest: Path) -> bool:
     return False
 
 
-def read_profile(L, handle: str, city: str | None, since: datetime, cache: dict) -> tuple[list[dict], int]:
+def read_profile(L, handle: str, city: str | None, since: datetime, cache: dict,
+                 school: str | None = None) -> tuple[list[dict], int]:
+    """Postings for the five roles in a profile's recent posts. `school`: the profile is that school's own
+    account, so its name stands in for a school name the post doesn't spell out, and is the posting's school."""
     import instaloader
     profile = instaloader.Profile.from_username(L.context, handle)
     found, read = [], 0
@@ -114,9 +118,53 @@ def read_profile(L, handle: str, city: str | None, since: datetime, cache: dict)
                 read += 1
                 time.sleep(random.uniform(4, 9))  # go slowly; Instagram blocks fast readers
             c = cache[code]
-            for p in parse_post(c["caption"], c["poster"], default_city=city):
-                found.append({**p, "shortcode": code, "handle": handle, "posted": c["posted"]})
+            poster = c["poster"] + ("\n" + school if school else "")
+            for p in parse_post(c["caption"], poster, default_city=city):
+                found.append({**p, "shortcode": code, "handle": handle, "posted": c["posted"],
+                              **({"school": school} if school else {})})
     return found, read
+
+
+def school_batch(site: str, key: str) -> list[dict]:
+    """Today's round-robin share of the schools' own Instagram accounts, from the site
+    ([{handle, city, school_id, school}], IG_SCHOOLS_PER_DAY of them)."""
+    import requests
+    r = requests.get(site.rstrip("/") + "/api/ingest/instagram/state", headers={"X-Ingest-Key": key}, timeout=60)
+    r.raise_for_status()
+    return [s for s in (r.json().get("schools") or []) if s.get("handle")]
+
+
+def is_block(e: Exception) -> bool:
+    """Instagram turning us away (rate limit, login wall), as opposed to one missing or private profile."""
+    import instaloader.exceptions as ie
+    if isinstance(e, (ie.ProfileNotExistsException, ie.PrivateProfileNotFollowedException)):
+        return False
+    kinds = tuple(getattr(ie, n) for n in ("TooManyRequestsException", "LoginRequiredException",
+                                            "QueryReturnedForbiddenException", "ConnectionException",
+                                            "AbortDownloadException") if hasattr(ie, n))
+    return isinstance(e, kinds) or bool(re.search(r"429|401|403|please wait|login", str(e), re.I))
+
+
+def read_schools(L, schools: list[dict], since: datetime, cache: dict, sleep=time.sleep) -> tuple[list[dict], list[str], str | None]:
+    """Read the schools' own accounts politely: 8-20 s between profiles, stop for the night at the first block."""
+    found_all, problems = [], []
+    for n, s in enumerate(schools):
+        handle = str(s["handle"]).lstrip("@")
+        try:
+            found, read = read_profile(L, handle, s.get("city") or None, since, cache, school=s.get("school"))
+            log.info("school @%s (%s): read %d new posts, %d postings", handle, s.get("school"), read, len(found))
+            found_all += found
+        except Exception as e:  # noqa: BLE001
+            if is_block(e):
+                log.warning("Instagram stopped answering at @%s (%s); stopping school accounts for tonight", handle, e)
+                return found_all, problems, handle
+            log.info("school @%s: could not read (%s)", handle, type(e).__name__)
+            problems.append(handle)
+        finally:
+            CACHE.write_text(json.dumps(cache))
+        if n < len(schools) - 1:
+            sleep(random.uniform(8, 20))
+    return found_all, problems, None
 
 
 def send(site: str, key: str, posts: list[dict]) -> dict:
@@ -168,6 +216,20 @@ def main(argv=None) -> int:
             CACHE.write_text(json.dumps(cache))
         if n < len(profiles) - 1:
             time.sleep(random.uniform(20, 40))
+    # then today's share of the schools' own accounts (round-robin, chosen by the site)
+    if not a.only and cfg.get("SITE_URL") and cfg.get("INGEST_KEY"):
+        try:
+            batch = school_batch(cfg["SITE_URL"], cfg["INGEST_KEY"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not get today's school accounts: %s", e)
+            batch = []
+        if batch:
+            time.sleep(random.uniform(8, 20))
+            found, bad, blocked = read_schools(L, batch, since, cache)
+            all_posts += found
+            if blocked:
+                log.warning("Stopped at @%s after a block", blocked)
+            log.info("School accounts: %d postings from %d accounts", len(found), len(batch))
     # forget posts older than the window so the cache doesn't grow forever
     cutoff = since.date().isoformat()
     cache = {k: v for k, v in cache.items() if v.get("posted", "") >= cutoff}

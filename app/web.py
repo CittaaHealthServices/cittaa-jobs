@@ -188,6 +188,18 @@ def _build_schools() -> dict:
                                  "started_at": _iso(r["started_at"]), "finished_at": _iso(r["finished_at"]),
                                  "new_posts": r["new_posts"] or 0, "stats": json.loads(r["stats"]) if r["stats"] else None}
     types = {x["id"]: x["type"] for x in sch}
+    read_at = {x["id"]: x["careers_read_at"] for x in sch}
+
+    def still(p):
+        """A careers posting is still listed if it was there the last time its school's pages were read
+        (schools are read in round-robin buckets, not all every night). None: let the page decide."""
+        at = read_at.get(p["school_id"]) if p["source"] == "careers" else None
+        if at is None:
+            return None
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        seen = p["last_seen"] if p["last_seen"].tzinfo else p["last_seen"].replace(tzinfo=UTC)
+        return seen >= at - timedelta(hours=6)
     return {
         "generated_at": datetime.now(UTC).isoformat(),
         "cities": [{"key": k, "name": v["name"]} for k, v in CITIES.items()],
@@ -195,11 +207,14 @@ def _build_schools() -> dict:
                    "type": types.get(p["school_id"]), "role": p["role"], "title": p["title"], "snippet": p["snippet"],
                    "url": p["url"], "source": p["source"], "sources": json.loads(p["sources"]), "location": p["location"],
                    "posted": p["date_posted"].isoformat() if p["date_posted"] else None,
-                   "first_seen": _iso(p["first_seen"]), "last_seen": _iso(p["last_seen"]), "run": p["first_run_id"]}
+                   "first_seen": _iso(p["first_seen"]), "last_seen": _iso(p["last_seen"]), "run": p["first_run_id"],
+                   "still": still(p)}
                   for p in posts],
         "schools": [{"id": x["id"], "city": x["city"], "name": x["name"], "area": x["area"], "type": x["type"],
                      "website": x["website"], "careers": json.loads(x["careers_urls"] or "[]"), "instagram": x["instagram"],
-                     "note": x["discover_note"], "checked": _iso(x["discovered_at"])} for x in sch],
+                     "note": x["discover_note"], "checked": _iso(x["discovered_at"]),
+                     "source": x["source"] or "csv", "aff_no": x["aff_no"], "head": x["head"],
+                     "district": x["district"]} for x in sch],
         "latest": latest, "running": sorted(running),
     }
 
@@ -367,17 +382,7 @@ _DEFAULT_IG_ACCOUNTS = [
 ]
 
 
-def _setting(conn, key: str, default):
-    row = conn.execute(select(db.settings.c.value).where(db.settings.c.key == key)).first()
-    return json.loads(row[0]) if row else default
-
-
-def _put_setting(conn, key: str, value) -> None:
-    T = db.settings
-    if conn.execute(select(T.c.key).where(T.c.key == key)).first():
-        conn.execute(T.update().where(T.c.key == key).values(value=json.dumps(value)))
-    else:
-        conn.execute(T.insert().values(key=key, value=json.dumps(value)))
+_setting, _put_setting = db.get_setting, db.put_setting
 
 
 @app.get("/api/ingest/instagram/state")
@@ -385,10 +390,44 @@ def instagram_state(request: Request):
     """What the daily Instagram check needs: the accounts to read and the last day it ran."""
     if not _ig_key_ok(request):
         raise HTTPException(status_code=403, detail="Wrong key")
-    with db.engine.connect() as conn:
-        return {"accounts": _setting(conn, "ig_accounts", _DEFAULT_IG_ACCOUNTS),
+    with db.engine.begin() as conn:
+        accounts = _setting(conn, "ig_accounts", _DEFAULT_IG_ACCOUNTS)
+        return {"accounts": accounts,
                 "last_check": _setting(conn, "ig_last_check", None),
-                "seen": sorted(_setting(conn, "ig_seen", {}))}
+                "seen": sorted(_setting(conn, "ig_seen", {})),
+                "schools": _ig_school_batch(conn, {a["handle"].lower() for a in accounts})}
+
+
+def _ig_school_batch(conn, skip: set[str]) -> list[dict]:
+    """Today's share of the schools' own Instagram accounts, round-robin over every city
+    (IG_SCHOOLS_PER_DAY, default 40; cursor in settings `ig_rr`). Asking again the same day gives the
+    same batch, so a re-run of the Mac script doesn't skip ahead."""
+    try:
+        per_day = max(0, int(os.environ.get("IG_SCHOOLS_PER_DAY", "40")))
+    except ValueError:
+        per_day = 40
+    S = db.schools
+    rows = conn.execute(select(S.c.id, S.c.city, S.c.name, S.c.instagram)
+                        .where(S.c.active.is_(True), S.c.instagram.is_not(None)).order_by(S.c.id)).all()
+    seen, cand = set(), []
+    for r in rows:
+        h = (r.instagram or "").strip().lstrip("@").lower()
+        if h and h not in skip and h not in seen and re.fullmatch(r"[\w.]{1,40}", h):
+            seen.add(h)
+            cand.append({"handle": h, "city": r.city, "school_id": r.id, "school": r.name})
+    if not cand or not per_day:
+        return []
+    today = date.today().isoformat()
+    cur = _setting(conn, "ig_rr", None) or {}
+    if cur.get("date") == today:
+        start = int(cur.get("start", 0))
+    else:
+        start = int(cur.get("next", 0))
+        start = start % len(cand)
+        _put_setting(conn, "ig_rr", {"date": today, "start": start, "next": (start + per_day) % len(cand),
+                                     "of": len(cand)})
+    start %= len(cand)
+    return [cand[(start + i) % len(cand)] for i in range(min(per_day, len(cand)))]
 
 
 @app.post("/api/ingest/instagram/state")

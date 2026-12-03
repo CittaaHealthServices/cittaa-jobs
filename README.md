@@ -8,15 +8,80 @@ Hyderabad, Chennai, Pune and Ahmedabad.
 
 `python -m app.schools --city <mumbai|delhi|bengaluru|hyderabad|chennai|pune|ahmedabad>`
 
-Each runner reads the city's schools from `data/schools.csv` (add, remove or fix schools there;
-a `website` column is optional) and every night:
+Each runner covers its city's schools from two lists: `data/schools.csv` (hand-picked; add, remove or fix
+schools there, a `website` column is optional) and the **CBSE affiliated-schools directory** (see below).
+Every night it is three agents in a row:
 
-1. finds each school's website, careers pages and Instagram account (new schools at once,
-   all schools again weekly),
-2. reads the careers pages for the five roles,
-3. reads the school's recent Instagram posts (logged out, one request per school, stops for the
-   night at the first refusal) for hiring posts that name the roles,
-4. searches Indeed, LinkedIn and Naukri in the city and keeps postings whose employer is a school.
+1. **Website agent**: for tonight's round-robin buckets of schools, finds each school's website,
+   careers pages and Instagram account (again at most weekly) and reads the careers pages for the five
+   roles. "Hot" schools (a posting first seen in the last 30 days, or a careers page that has listed one
+   of our roles) have their known careers pages re-read every night, whatever their bucket.
+2. **Instagram agent**: reads tonight's schools' recent Instagram posts for hiring posts that name the
+   roles, through Apify when `APIFY_TOKEN` is set (see below), else directly when `INSTAGRAM=on`.
+3. **Job-board agent**: searches Indeed, LinkedIn and Naukri across the whole city every night and keeps
+   postings whose employer is a school, plus postings by recruiters / placement consultancies that are
+   for a school (labelled "via recruiter").
+
+Web searches (finding a school's website or Instagram) use Bing, which answers from Railway, and fall back
+to DuckDuckGo; an engine that fails three times in a row is skipped for the rest of the run. CBSE schools
+whose directory entry has a website get no web searches at all.
+
+### CBSE directory import
+
+`app/cbse.py` reads the CBSE affiliated-schools directory
+(https://saras.cbse.gov.in/SARAS/AffiliatedList/ListOfSchdirReport) state by state, district by district,
+and keeps each school with its affiliation number, principal, address, level and district (shown as the
+school's area). Each runner covers its whole state:
+
+| Runner | Area |
+|---|---|
+| hyderabad | all of Telangana |
+| bengaluru | all of Karnataka |
+| chennai | all of Tamil Nadu |
+| ahmedabad | all of Gujarat |
+| delhi | all of Delhi and Haryana, plus UP's NCR districts (Gautam Buddha Nagar, Ghaziabad, Meerut) |
+| mumbai | Maharashtra: Mumbai, Mumbai Suburban, Thane, Palghar, Raigad, Ratnagiri, Sindhudurg, Nashik |
+| pune | Maharashtra: every other district |
+
+The state's district list comes from the form's own district drop-down endpoint, so new districts are
+picked up; if it can't be read, district codes 01-45 are tried one by one. A directory school already on
+`data/schools.csv` (same name, the list's "School Branch" name with the branch in the address, or the
+same website) is not added twice: the CBSE details are attached to the list's row. Directory schools
+that disappear from a district get inactive; the CSV never deactivates directory schools.
+
+The runner refreshes its city at the start of a run when the last full import is older than
+`CBSE_REFRESH_DAYS` (default 30); a failed or partial import is logged in the run's stats and tried again
+the next night, never failing the run. By hand: `python -m app.cbse --city hyderabad` or `--all`.
+
+### Round-robin buckets
+
+The city's active schools are sorted by (district, id) and cut into `ceil(schools / BUCKET_SIZE)` buckets,
+so a night's buckets stay geographically together. Each run takes the next buckets in turn, alternating
+`BUCKETS_PER_RUN` (default `4,5`: 4 buckets tonight, 5 tomorrow, 4 the night after...) and wrapping round
+to the first bucket at the end of a cycle. The cursor is kept in settings `rr:<city>`; when the number of
+buckets changes, the cursor keeps its relative place. The page shows "buckets a–b of n, cycle k" per city.
+
+Rough sizes at the defaults (60 schools a bucket, 4.5 buckets ≈ 270 schools a night; the directory
+counts are estimates until the first import):
+
+| City | Schools (CBSE + list) | Buckets | Nights per cycle |
+|---|---|---|---|
+| Hyderabad (Telangana) | ~900 | ~15 | ~3-4 |
+| Bengaluru (Karnataka) | ~1,700 | ~29 | ~6-7 |
+| Chennai (Tamil Nadu) | ~1,800 | ~30 | ~7 |
+| Ahmedabad (Gujarat) | ~1,100 | ~19 | ~4 |
+| Delhi NCR (Delhi, Haryana, UP NCR) | ~4,300 | ~72 | ~16 |
+| Mumbai region | ~800 | ~14 | ~3 |
+| Pune (rest of Maharashtra) | ~1,000 | ~17 | ~4 |
+
+### Instagram through Apify
+
+With `APIFY_TOKEN` set on the runners, the Instagram step sends tonight's schools' handles to Apify's
+`apify/instagram-scraper` (one synchronous call per 25 profiles) and reads the returned captions. Budget:
+results used are counted per month in settings `apify:<YYYY-MM>` and calls stop at
+`APIFY_MONTHLY_RESULTS` (default 6000, about $16/month at $2.70 per 1,000); each city run reads at most
+`APIFY_PROFILES_PER_RUN` (default 15) profiles, `APIFY_POSTS_PER_PROFILE` (default 6) posts each, from
+the last 21 days, taken round-robin. The token is never logged.
 
 On Railway each city is its own cron service (`runner-<city>`) at `0 18 * * *` (11:30 PM IST),
 with `START_DELAY_MIN` spacing the cities a few minutes apart.
@@ -62,7 +127,11 @@ Emails go through [Resend](https://resend.com) (set `RESEND_API`).
 - **New-lead alerts**: every `LEAD_ALERT_MINUTES` (default 30) the web service emails the school postings
   found since the last alert, grouped by city, to `LEAD_ALERT_EMAILS` (default: the team list), and posts
   a short summary to Google Chat if `GCHAT_WEBHOOK_URL` is set. The first check only sets the starting
-  point, so the existing backlog is not sent. Send one now with
+  point, so the existing backlog is not sent.
+- **Run problems**: once a day after 09:00 IST the same thread checks every city's latest run and, if one
+  failed, was partial, or no run finished in the last 26 hours, emails "Schools Leads: run problems"
+  (city, status, last finished time, failing stages: cbse / discovery / careers / instagram / boards) to
+  `HEALTH_ALERT_EMAILS` or the lead-alert recipients. At most one email a day. Send one now with
   `curl -X POST "https://<site>/api/admin/lead-alert?key=$RUN_KEY"` (answers `{"alerted": n}`).
 
 ## Environment variables
@@ -80,6 +149,14 @@ Emails go through [Resend](https://resend.com) (set `RESEND_API`).
 - `LEAD_ALERT_MINUTES`: how often to check for new leads (default 30).
 - `LEAD_ALERTS`: `0` to turn new-lead alerts off.
 - `GCHAT_WEBHOOK_URL`: optional Google Chat incoming webhook for a short alert summary.
+- `BUCKET_SIZE`: schools per round-robin bucket (default 60).
+- `BUCKETS_PER_RUN`: buckets per run, cycled run by run (default `4,5`).
+- `CBSE_REFRESH_DAYS`: days between CBSE directory imports per city (default 30).
+- `APIFY_TOKEN`: Apify API token for per-school Instagram on Railway (unset: Apify is not used).
+- `APIFY_MONTHLY_RESULTS` (default 6000), `APIFY_PROFILES_PER_RUN` (default 15),
+  `APIFY_POSTS_PER_PROFILE` (default 6): the Apify budget.
+- `IG_SCHOOLS_PER_DAY`: school Instagram accounts the Mac script reads a day (default 40).
+- `HEALTH_ALERT_EMAILS`: recipients of the daily run-problems email (default: the lead-alert recipients).
 - `RUN_KEY`: secret for starting a run by hand:
   `curl -X POST "https://<site>/api/run?key=$RUN_KEY"` (add `&backfill=true` to refill 30 days).
   Also guards `/api/admin/welcome` and `/api/admin/lead-alert`.
@@ -111,3 +188,9 @@ One-time setup on the Mac, from this repo folder:
 
 It schedules the script for 11:30 PM daily with launchd. The log is in `~/.schools_leads/run.log`.
 To add or remove a profile, edit `instagram/profiles.csv`.
+
+After the job-post profiles it reads today's share of the schools' own accounts, which the site hands out
+round-robin across all cities (`GET /api/ingest/instagram/state` → `schools`, `IG_SCHOOLS_PER_DAY` a day,
+the same batch all day). It waits 8-20 s between profiles and stops for the night at the first block.
+Logging in is done once with `instaloader --login <user>`, which saves a session file on the Mac; no
+password is stored by the script.
