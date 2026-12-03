@@ -1,227 +1,403 @@
 (function(){
 "use strict";
 const ROLES=["Psychologist","Special Educator","Occupational Therapist","Speech Therapist","Behaviour Therapist"];
-const SRC={job_board:"Job boards",careers:"School careers pages",instagram:"Instagram"};
+const SRC={careers:"Careers page",instagram:"Instagram",job_board:"Job board",recruiter:"Via recruiter"};
 const SITE={indeed:"Indeed",linkedin:"LinkedIn",naukri:"Naukri",careers:"Careers page",instagram:"Instagram"};
+const STATUSES=["new","contacted","meeting","won","lost"];
+const STATUS_L={new:"New",contacted:"Contacted",meeting:"Meeting",won:"Won",lost:"Lost"};
+const PAGE=40;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const IST="Asia/Kolkata";
 const istDay=d=>new Intl.DateTimeFormat("en-CA",{timeZone:IST}).format(d);
 const fmtDay=s=>new Date(s+"T12:00:00+05:30").toLocaleDateString("en-IN",{day:"numeric",month:"short",timeZone:IST});
 const fmtWhen=iso=>new Date(iso).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit",timeZone:IST});
+const nf=n=>Number(n||0).toLocaleString("en-IN");
+const title=s=>String(s||"").toLowerCase().replace(/\b([a-z])/g,m=>m.toUpperCase());
+const initials=n=>String(n||"?").trim().split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join("")||"?";
+function ago(iso){const h=(Date.now()-Date.parse(iso))/36e5;
+  if(h<1)return "just now";if(h<24)return Math.round(h)+"h ago";const d=Math.round(h/24);return d===1?"yesterday":d+" days ago"}
+const ICON={
+  ext:'<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M8 4H5a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1v-3M11 4h5v5M16 4l-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  globe:'<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6"/><path d="M3 10h14M10 3c2 2.2 2.8 4.5 2.8 7s-.8 4.8-2.8 7c-2-2.2-2.8-4.5-2.8-7S8 5.2 10 3z" stroke="currentColor" stroke-width="1.6"/></svg>',
+  copy:'<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="7" y="7" width="9" height="9" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M13 7V5a1 1 0 00-1-1H5a1 1 0 00-1 1v7a1 1 0 001 1h2" stroke="currentColor" stroke-width="1.6"/></svg>',
+  flag:'<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 17V4m0 0h9l-2 3.5L14 11H5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  ok:'<svg class="ic" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.7"/><path d="M6.5 10.2l2.3 2.3 4.7-4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  warn:'<svg class="ic" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3l8 14H2L10 3z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 8v4m0 2.5v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  search:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  x:'<svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'};
 
-let D=null,POSTS=[],SCHOOLS=[],SCH={},CITY={};
-let saved=new Set();try{saved=new Set(JSON.parse(localStorage.getItem("cj_saved2")||"[]"))}catch(e){}
-const persist=()=>{try{localStorage.setItem("cj_saved2",JSON.stringify([...saved]))}catch(e){}};
-const S={q:"",city:"",role:"",src:"",win:"new",school:"",stype:"",view:"list",limit:50};
-
-function prep(p,today){
-  const eff=p.posted||istDay(new Date(p.first_seen));
-  p.days=Math.max(0,Math.round((Date.parse(today+"T00:00:00Z")-Date.parse(eff+"T00:00:00Z"))/864e5));
-  p.eff=eff;const L=D.latest[p.city];
-  p.isNew=!!(L&&!L.first&&p.run===L.id);
-  const lastRun=L&&L.finished_at?Date.parse(L.finished_at):0;
-  // seen again the last time its school was read (schools are read in round-robin buckets); else the city's latest run
-  p.still=p.still!=null?p.still:Date.parse(p.last_seen)>=lastRun-6*3600e3;
-  p.text=[p.title,p.school,p.location,p.snippet].join(" ").toLowerCase();
-  return p;
-}
+let D=null,POSTS=[],CITY={},CLAIMS=new Map(),ME=null,MYNAME="";
+const PREF_KEY="sl_prefs_v2";
+const S={view:"leads",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,school:"",schoolName:"",limit:PAGE};
+try{Object.assign(S,JSON.parse(localStorage.getItem(PREF_KEY)||"{}"))}catch(e){}
+S.q="";S.school="";S.schoolName="";S.limit=PAGE;
+const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed}))}catch(e){}};
 
 // Any API call that comes back 401 means the sign-in has ended: go to the sign-in page and come back here after.
 const toLogin=()=>{location.replace("/login?next="+encodeURIComponent(location.pathname+location.search+location.hash))};
-async function api(url){
-  const r=await fetch(url,{cache:"no-store",credentials:"same-origin"});
+async function api(url,opts){
+  const r=await fetch(url,Object.assign({cache:"no-store",credentials:"same-origin"},opts||{}));
   if(r.status===401){toLogin();throw Object.assign(new Error("signed out"),{signedOut:true})}
   return r;
 }
+let toastT=0;
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),2600)}
 
-async function load(){
+// ---------- data ----------
+function prep(p,today,now){
+  p.hours=Math.max(0,(now-Date.parse(p.first_seen))/36e5);
+  p.day=istDay(new Date(p.first_seen));
+  p.isToday=p.day===today;
+  p.days=Math.floor(p.hours/24);
+  const L=D.latest[p.city],lastRun=L&&L.finished_at?Date.parse(L.finished_at):0;
+  // seen again the last time its school was read (schools are read in round-robin buckets); else the city's latest run
+  p.still=p.still!=null?p.still:Date.parse(p.last_seen)>=lastRun-6*3600e3;
+  p.recruiter=(p.sources||[]).some(s=>s.recruiter);
+  p.dkey=(p.district||"").toUpperCase();
+  p.text=[p.title,p.school,p.location,p.snippet,p.district,p.role,CITY[p.city]].join(" ").toLowerCase();
+  return p;
+}
+async function load(silent){
   try{
-    const r=await api("/api/schools");
+    const [r,c]=await Promise.all([api("/api/schools"),api("/api/claims")]);
     if(!r.ok)throw new Error(r.status);
-    D=await r.json();CITY=Object.fromEntries(D.cities.map(c=>[c.key,c.name]));
-    const today=istDay(new Date());
-    POSTS=D.posts.map(p=>prep(p,today)).sort((a,b)=>(b.isNew-a.isNew)||a.days-b.days||(b.first_seen>a.first_seen?1:-1));
-    SCH=Object.fromEntries(D.schools.map(s=>[s.id,s]));
-    SCHOOLS=D.schools.sort((a,b)=>a.city.localeCompare(b.city)||a.name.localeCompare(b.name));
-    if(S.win==="new"&&!POSTS.some(p=>p.isNew))S.win="7";
-    renderStatus();fillSchools();render();
-    if(D.running.length)setTimeout(load,90000);
+    D=await r.json();CITY=Object.fromEntries(D.cities.map(x=>[x.key,x.name]));
+    if(c.ok)setClaims(await c.json());
+    const today=istDay(new Date()),now=Date.now();
+    POSTS=D.posts.map(p=>prep(p,today,now)).sort((a,b)=>a.hours-b.hours);
+    if(S.city&&!CITY[S.city])S.city="";
+    fillSelects();render();
   }catch(e){
     if(e&&e.signedOut)return;
     console.error(e);
-    $("status").innerHTML=`<div class="banner warn"><div><div class="k">Can't load postings</div><div class="t">The server didn't answer. Refresh the page in a minute.</div></div></div>`;
-    $("list").innerHTML="";
+    if(silent)return;
+    $("banner").innerHTML=`<div class="banner bad" role="alert">${ICON.warn}<div><b>Can't load leads.</b> <span class="t">The server didn't answer. Refresh the page in a minute.</span></div></div>`;
+    $("list").innerHTML="";$("kpis").innerHTML="";$("cities").innerHTML="";
   }
 }
+function setClaims(body){
+  CLAIMS=new Map(body.claims.map(c=>[c.post_id,c]));ME=(body.me||"").toLowerCase();
+}
+const claimOf=p=>CLAIMS.get(p.id);
+const isMine=c=>!!c&&(c.email||"").toLowerCase()===ME;
+function schoolClaim(p){ // someone else already working another lead at the same school
+  if(!p.school_id)return null;
+  for(const q of POSTS){if(q.school_id===p.school_id&&q.id!==p.id){const c=CLAIMS.get(q.id);if(c&&!isMine(c)&&c.status!=="lost")return c}}
+  return null;
+}
 
-function renderStatus(){
-  const L=D.latest,keys=D.cities.map(c=>c.key);
-  const done=keys.filter(k=>L[k]);
-  if(!done.length){
-    $("lastRun").textContent=D.running.length?"collecting now…":"not yet";
-    $("status").innerHTML=`<div class="banner"><div><div class="k">${D.running.length?"First collection in progress":"Waiting for the first collection"}</div><div class="t">Each city's first run also finds every school's website, careers page and Instagram, so it takes 20–40 minutes. This page refreshes itself.</div></div></div>`;
+// ---------- health ----------
+function cityHealth(k){
+  const x=D.latest[k];
+  if(D.running.includes(k))return {cls:"run",label:"Running now"};
+  if(!x)return {cls:"idle",label:"Not run yet"};
+  if(x.status==="failed")return {cls:"bad",label:"Failed"};
+  if(x.finished_at&&Date.now()-Date.parse(x.finished_at)>26*36e5)return {cls:"warn",label:"Overdue"};
+  const st=x.stats||{},boards=st.boards?Object.values(st.boards):[];
+  if(x.status==="partial"||(st.instagram&&st.instagram.blocked)||(boards.length&&boards.every(b=>!b.kept&&b.failed_searches)))return {cls:"warn",label:"Partial"};
+  return {cls:"ok",label:"Healthy"};
+}
+function renderHealth(){
+  const keys=D.cities.map(c=>c.key),hs=keys.map(k=>[k,cityHealth(k)]);
+  const bad=hs.filter(([,h])=>h.cls==="bad"),warn=hs.filter(([,h])=>h.cls==="warn"),idle=hs.filter(([,h])=>h.cls==="idle");
+  const fin=keys.map(k=>D.latest[k]&&D.latest[k].finished_at).filter(Boolean).sort().pop();
+  const cls=bad.length?"bad":warn.length?"warn":D.running.length?"run":idle.length===keys.length?"":"ok";
+  $("hdot").className="hdot "+cls;
+  $("hlbl").textContent=fin?"Updated "+fmtWhen(fin):D.running.length?"Collecting now…":"No runs yet";
+  $("health").title=bad.length?"Some regions need attention":warn.length?"Some regions ran partly":"All regions healthy";
+  const list=a=>a.map(([k,h])=>`${esc(CITY[k])} (${h.label.toLowerCase()})`).join(", ");
+  let html;
+  if(!fin&&!D.running.length)html=`<div class="banner">${ICON.ok}<div><b>Waiting for the first nightly run.</b> <span class="t">Each region is checked at 11:30 PM IST. Leads appear here automatically.</span></div></div>`;
+  else if(bad.length||warn.length)html=`<div class="banner ${bad.length?"bad":"warn"}" role="status">${ICON.warn}<div><b>${bad.length?"Action needed":"Partly covered"}:</b> <span class="t">${list([...bad,...warn])}. Other regions ran normally${fin?"; last update "+esc(fmtWhen(fin)):""}.</span></div></div>`;
+  else html=`<div class="banner ok" role="status">${ICON.ok}<div><b>All systems healthy.</b> <span class="t">Every region ran in the last 26 hours${idle.length?` (${idle.length} not started yet)`:""}${D.running.length?`, ${D.running.length} running now`:""}. Last update ${esc(fmtWhen(fin))}.</span></div></div>`;
+  $("banner").innerHTML=html;
+}
+
+// ---------- overview ----------
+function scoped(){return POSTS.filter(p=>!S.city||p.city===S.city)}
+function renderKpis(){
+  const el=$("kpis");
+  if(S.view==="mine"){
+    const mine=POSTS.filter(p=>isMine(claimOf(p)));
+    el.innerHTML=STATUSES.map(s=>{const n=mine.filter(p=>claimOf(p).status===s).length;
+      return `<button class="kpi ${s==="won"?"accent":""} ${s==="lost"?"wide":""}" data-kstatus="${s}" aria-pressed="${S.status===s}"><span class="l"><span class="status ${s}">${STATUS_L[s]}</span></span><span class="v num">${n}</span><span class="d">${s==="new"?"Claimed, not yet contacted":s==="contacted"?"Waiting on the school":s==="meeting"?"Meeting booked":s==="won"?"Placements agreed":"Closed without a deal"}</span></button>`}).join("");
     return;
   }
-  const last=done.map(k=>L[k].finished_at).sort().pop();$("lastRun").textContent=fmtWhen(last);
-  const pills=keys.map(k=>{const x=L[k];
-    if(!x)return `<span class="pill part">${esc(CITY[k])} · ${D.running.includes(k)?"running":"not run yet"}</span>`;
-    const st=x.stats||{},probs=[];
-    if(st.instagram&&st.instagram.blocked)probs.push("Instagram blocked");
-    const boards=st.boards?Object.values(st.boards):[];
-    if(boards.length&&boards.every(b=>!b.kept&&b.failed_searches))probs.push("job boards blocked");
-    const cls=x.status==="failed"?"bad":probs.length?"part":"good";
-    const rr=st.rr?`Round-robin: buckets ${rrRange(st.rr)} of ${st.rr.n}, cycle ${st.rr.cycle} · ${st.rr.schools} schools this run${st.rr.hot?" + "+st.rr.hot+" hot":""}`:"";
-    const tip=[rr,st.discovery?`${st.discovery.websites} websites, ${st.discovery.careers_pages} careers pages, ${st.discovery.instagram} Instagram accounts found`:"",
-      st.instagram&&st.instagram.blocked?`Instagram: ${st.instagram.blocked}`:""].filter(Boolean).join("\n");
-    return `<span class="pill ${cls}" title="${esc(tip)}">${esc(CITY[k])} · ${x.new_posts} new${probs.length?" · "+probs.join(", "):""}${st.rr?` · <span class="rr">buckets ${rrRange(st.rr)}/${st.rr.n}</span>`:""}</span>`}).join("");
-  const rrs=keys.filter(k=>L[k]&&L[k].stats&&L[k].stats.rr).map(k=>{const r=L[k].stats.rr;
-    return `${esc(CITY[k])}: buckets ${rrRange(r)} of ${r.n}, cycle ${r.cycle} · ${r.schools} schools this run`});
-  const anyIg=done.some(k=>L[k].stats&&L[k].stats.instagram&&L[k].stats.instagram.blocked);
-  $("status").innerHTML=`<div class="banner ${anyIg?"soft":"ok"}"><div>
-    <div class="k">Last update · ${esc(fmtWhen(last))}${D.running.length?" · "+D.running.length+" running now":""}</div>
-    <div class="t">${anyIg?"Instagram turned away some of last night's checks, so a few Instagram hiring posts may be missing until the next run.":"Every city was checked in the latest update: school careers pages and job boards."}</div>
-    <div class="pills">${pills}</div>${rrs.length?`<div class="t rrline">Round-robin · ${rrs.join(" · ")}</div>`:""}</div></div>`;
+  const P=scoped(),cs=D.cities.filter(c=>!S.city||c.key===S.city);
+  const today=P.filter(p=>p.isToday),week=P.filter(p=>p.days<7);
+  const open=P.filter(p=>p.days<30&&p.still!==false),openU=open.filter(p=>!claimOf(p));
+  const tot=cs.reduce((a,c)=>a+c.total,0),chk=cs.reduce((a,c)=>a+c.checked,0);
+  const rr=cs.filter(c=>c.rr),bd=rr.reduce((a,c)=>a+c.rr.done,0),bn=rr.reduce((a,c)=>a+c.rr.n,0);
+  const pct=(a,b)=>b?Math.round(100*a/b):0;
+  const schoolsWeek=new Set(week.map(p=>p.school_id||p.school)).size;
+  const mine=POSTS.filter(p=>isMine(claimOf(p))&&!["won","lost"].includes(claimOf(p).status)).length;
+  el.innerHTML=`
+    <button class="kpi accent" data-kwin="today" aria-pressed="${S.win==="today"&&!S.unclaimed}"><span class="l">New today</span><span class="v num">${today.length}</span><span class="d">${today.filter(p=>!claimOf(p)).length} not yet claimed</span></button>
+    <button class="kpi" data-kwin="7" aria-pressed="${S.win==="7"&&!S.unclaimed}"><span class="l">This week</span><span class="v num">${week.length}</span><span class="d">at ${schoolsWeek} school${schoolsWeek===1?"":"s"}</span></button>
+    <button class="kpi" data-kunclaimed="1" aria-pressed="${S.unclaimed}"><span class="l">Open &amp; unclaimed</span><span class="v num">${openU.length}</span><span class="d">of ${open.length} open · <b>${mine}</b> in your pipeline</span></button>
+    <div class="kpi static"><span class="l">Schools covered</span><span class="v num">${nf(chk)}<small>/ ${nf(tot)}</small></span><div class="meter" role="img" aria-label="${pct(chk,tot)} percent of schools checked"><i style="width:${pct(chk,tot)}%"></i></div><span class="d">${pct(chk,tot)}% checked at least once</span></div>
+    <div class="kpi static wide"><span class="l">Cycle progress</span><span class="v num">${bn?pct(bd,bn):0}<small>%</small></span><div class="meter" role="img" aria-label="${pct(bd,bn)} percent of this cycle done"><i style="width:${pct(bd,bn)}%"></i></div><span class="d">${bn?`${bd} of ${bn} buckets in the current cycle`:"Starts with the first run"}</span></div>`;
+}
+function renderCities(){
+  const rows=D.cities.map(c=>{
+    const h=cityHealth(c.key),L=D.latest[c.key],r=c.rr;
+    const pc=r?Math.round(100*r.done/r.n):0;
+    const track=r?(r.n<=48?`<span class="track">${Array.from({length:r.n},(_,i)=>`<i class="${i<r.done?"on":""}"></i>`).join("")}</span>`
+      :`<span class="track cont"><i style="width:${pc}%"></i></span>`):`<span class="track cont"></span>`;
+    const label=r?`${c.name}: ${r.done} of ${r.n} buckets done in cycle ${r.cycle}`:`${c.name}: not started`;
+    return `<button class="crow" data-city="${esc(c.key)}" aria-pressed="${S.city===c.key}" aria-label="${esc(label)}. ${esc(h.label)}. Show ${esc(c.name)} leads">
+      <span class="cn">${esc(c.name)}<small>${nf(c.total)} schools</small></span>
+      <span class="bar barcol">${track}<span class="pc num">${r?pc+"%":"–"}</span></span>
+      <span class="m cov">${r?`<b>${r.done}/${r.n}</b> buckets · cycle ${r.cycle}`:"No cycle yet"}<br>${nf(c.checked)} of ${nf(c.total)} checked</span>
+      <span class="m runcol">${L&&L.finished_at?`<b>${esc(ago(L.finished_at))}</b><br>${esc(fmtWhen(L.finished_at))}`:"–"}</span>
+      <span class="st ${h.cls}">${esc(h.label)}</span></button>`}).join("");
+  $("cities").innerHTML=`<div class="crow head" aria-hidden="true"><span>Region</span><span>Cycle coverage</span><span>Progress</span><span class="runcol">Last run</span><span>Health</span></div>`+rows;
+  const n=D.cities.reduce((a,c)=>a+c.total,0);
+  $("covSub").textContent=`${nf(n)} schools across ${D.cities.length} regions, read in round-robin buckets every night`;
 }
 
-// "3–6" for consecutive buckets (1-based, as people count), "9, 1–3" when a run wraps round to the start
-function rrRange(r){const b=(r.buckets||[]).map(x=>x+1);if(!b.length)return "–";
-  const parts=[];let s=b[0],p=b[0];for(const x of b.slice(1)){if(x===p+1){p=x;continue}parts.push(s===p?""+s:s+"–"+p);s=p=x}
-  parts.push(s===p?""+s:s+"–"+p);return parts.join(", ")}
-const typeOk=s=>!S.stype||(S.stype==="CBSE"?!!s.aff_no:s.type===S.stype);
-function fillSchools(){
-  const cur=S.school;const list=SCHOOLS.filter(s=>!S.city||s.city===S.city);
-  const counts={};POSTS.forEach(p=>{if(p.school_id)counts[p.school_id]=(counts[p.school_id]||0)+1});
-  $("school").innerHTML=`<option value="">${S.city?"Every school in "+esc(CITY[S.city]):"Every school"}</option>`+
-    list.map(s=>`<option value="${esc(s.id)}" ${s.id===cur?"selected":""}>${esc(s.name)}${counts[s.id]?" ("+counts[s.id]+")":""}</option>`).join("");
-  if(cur&&!list.some(s=>s.id===cur))S.school="";
+// ---------- filters ----------
+function opt(v,l,cur){return `<option value="${esc(v)}" ${v===cur?"selected":""}>${esc(l)}</option>`}
+function fillSelects(){
+  const P=POSTS;
+  $("fCity").innerHTML=opt("","All regions",S.city)+D.cities.map(c=>opt(c.key,`${c.name} (${P.filter(p=>p.city===c.key).length})`,S.city)).join("");
+  const ds={};P.filter(p=>(!S.city||p.city===S.city)&&p.dkey).forEach(p=>ds[p.dkey]=(ds[p.dkey]||0)+1);
+  if(S.district&&!ds[S.district])S.district="";
+  $("fDistrict").innerHTML=opt("",S.city?"All districts":"All districts",S.district)+Object.keys(ds).sort().map(d=>opt(d,`${title(d)} (${ds[d]})`,S.district)).join("");
+  $("fRole").innerHTML=opt("","All roles",S.role)+ROLES.map(r=>opt(r,r,S.role)).join("");
+  $("fSrc").innerHTML=opt("","All sources",S.src)+Object.entries(SRC).map(([k,l])=>opt(k,l,S.src)).join("");
+  $("fStatus").innerHTML=opt("","Any owner",S.status)+opt("mine","Claimed by me",S.status)+opt("claimed","Claimed by anyone",S.status)+STATUSES.map(s=>opt(s,"Status: "+STATUS_L[s],S.status)).join("");
+  $("unclaimed").checked=!!S.unclaimed;
+  $("dCity").innerHTML=opt("","All regions",DS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(c.total)})`,DS.city)).join("");
 }
-
-function base(ignore){
+function match(p,ignore){
+  if(S.school&&p.school_id!==S.school)return false;
+  if(S.city&&p.city!==S.city)return false;
+  if(S.district&&p.dkey!==S.district)return false;
+  if(S.role&&p.role!==S.role)return false;
+  if(S.src&&(S.src==="recruiter"?!p.recruiter:p.source!==S.src))return false;
+  const c=claimOf(p);
+  if(S.view==="mine"){if(!isMine(c))return false}
+  else{
+    if(ignore!=="win"){if(S.win==="today"&&!p.isToday)return false;if(S.win==="7"&&p.days>=7)return false;if(S.win==="30"&&p.days>=30)return false}
+    if(S.unclaimed&&c)return false;
+  }
+  if(S.status==="mine"&&!isMine(c))return false;
+  if(S.status==="claimed"&&!c)return false;
+  if(STATUSES.includes(S.status)&&(!c||c.status!==S.status))return false;
   const q=S.q.trim().toLowerCase();
-  return POSTS.filter(p=>{
-    if(S.view==="saved"&&!saved.has(p.id))return false;
-    if(ignore!=="city"&&S.city&&p.city!==S.city)return false;
-    if(ignore!=="role"&&S.role&&p.role!==S.role)return false;
-    if(ignore!=="src"&&S.src&&p.source!==S.src)return false;
-    if(ignore!=="win"&&S.view!=="saved"){
-      if(S.win==="new"&&!p.isNew)return false;
-      if(S.win==="7"&&p.days>=7)return false;
-      if(S.win==="30"&&p.days>=30)return false;
-    }
-    if(S.school&&p.school_id!==S.school)return false;
-    if(S.stype&&(S.stype==="CBSE"?!(SCH[p.school_id]&&SCH[p.school_id].aff_no):p.type!==S.stype))return false;
-    if(q&&!p.text.includes(q))return false;
-    return true;
-  });
+  if(q&&!q.split(/\s+/).every(w=>p.text.includes(w)))return false;
+  return true;
 }
 
-function navBtns(id,attr,field,items,src){
-  $(id).innerHTML=items.map(([v,l])=>{const n=v?src.filter(p=>p[field]===v).length:src.length;
-    return `<button class="${S[attr]===v?"on":""}" data-${attr}="${esc(v)}"><span class="l">${esc(l)}</span><span class="badge ghost">${n}</span></button>`}).join("");
+// ---------- leads ----------
+function fresh(p){
+  const h=p.hours,cls=h<24?"hot":h<72?"warm":"";
+  const [v,u]=h<1?["<1","hour"]:h<48?[Math.floor(h),"hours"]:[Math.floor(h/24),"days"];
+  return `<div class="fresh ${cls}" title="First seen ${esc(fmtWhen(p.first_seen))}" aria-label="First seen ${v} ${u} ago"><b>${v}</b><span>${h<48?(v===1?"hr":"hrs"):(v===1?"day":"days")}</span></div>`;
 }
-function renderNav(){
-  navBtns("cityNav","city","city",[["","All cities"],...D.cities.map(c=>[c.key,c.name])],base("city"));
-  navBtns("roleNav","role","role",[["","All roles"],...ROLES.map(r=>[r,r])],base("role"));
-  const srcs=Object.entries(SRC).filter(([k])=>k!=="instagram"||POSTS.some(p=>p.source==="instagram"));
-  navBtns("srcNav","src","source",[["","Everywhere"],...srcs],base("src"));
+function summary(p){
+  const where=[p.district?title(p.district):"",CITY[p.city]].filter(Boolean).join(", ");
+  return `${p.school}${where?" ("+where+")":""} is hiring a ${p.role}: ${p.title}\n${p.url}${p.website?"\nSchool website: "+(p.website.startsWith("http")?p.website:"https://"+p.website):""}`;
 }
-function renderStats(){
-  const nw=POSTS.filter(p=>p.isNew&&(!S.city||p.city===S.city));
-  $("newToday").textContent=nw.length;
-  $("stats").innerHTML=ROLES.map(r=>{const all=POSTS.filter(p=>p.role===r&&p.days<30&&(!S.city||p.city===S.city)).length,n=nw.filter(p=>p.role===r).length;
-    return `<div class="stat ${S.role===r?"on":""}" data-role="${esc(r)}"><div class="r">${r}s</div><div class="v">${all}</div><div class="d">${n?"+"+n+" new":"no new"}</div></div>`}).join("");
-  const w=base("win");
-  $("cnew").textContent=w.filter(p=>p.isNew).length;$("c7").textContent=w.filter(p=>p.days<7).length;
-  $("c30").textContent=w.filter(p=>p.days<30).length;$("call").textContent=w.length;
-  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",S.view==="list"&&b.dataset.win===S.win));
-  $("savedCount").textContent=saved.size?`(${saved.size})`:"";
-  $("h1").textContent=S.city?`School job postings in ${CITY[S.city]}`:"School job postings";
+function ownerBlock(p){
+  const c=claimOf(p);
+  if(!c)return `<button class="btn" data-claim="${esc(p.id)}" type="button">${ICON.flag}Claim</button>`;
+  if(isMine(c))return `<div class="owner"><span class="av sm" aria-hidden="true">${esc(initials(c.name||c.email))}</span><b>You</b>
+    <label class="sr" for="st-${esc(p.id)}">Status</label><select class="input stsel" id="st-${esc(p.id)}" data-status="${esc(p.id)}">${STATUSES.map(s=>opt(s,STATUS_L[s],c.status)).join("")}</select>
+    <button class="btn sm ghost" data-edit="${esc(p.id)}" type="button">${c.note?"Edit note":"Add note"}</button></div>${c.note?`<div class="note">“${esc(c.note)}”</div>`:""}`;
+  return `<div class="owner"><span class="av sm" aria-hidden="true">${esc(initials(c.name||c.email))}</span><span>Claimed by <b>${esc(c.name||c.email)}</b></span><span class="status ${esc(c.status)}">${esc(STATUS_L[c.status]||c.status)}</span></div>${c.note?`<div class="note">“${esc(c.note)}”</div>`:""}`;
 }
-function when(p){
-  const d=p.days===0?"today":p.days===1?"yesterday":fmtDay(p.eff);
-  if(p.source==="careers")return `On careers page since ${d}${p.still?"":" · no longer listed"}`;
-  if(p.source==="instagram")return `Posted on Instagram ${d}`;
-  return `${p.posted?"Posted":"Listed"} ${d}`;
-}
-function cbseLine(s){if(!s||!s.aff_no)return "";
-  return `<span class="muted"> · CBSE aff. ${esc(s.aff_no)}${s.head?" · Principal: "+esc(s.head):""}</span>`}
 function card(p){
-  const srcs=p.sources.map((s,i)=>`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${i?"also ":""}${esc(SITE[s.site]||s.site)}${s.recruiter?" · via recruiter":""}</a>`).join("");
-  return `<div class="card ${p.isNew?"new":""}">
-    <div>
-      <div class="kick">${esc(p.role)} · ${esc(p.school)} · ${esc(CITY[p.city]||p.city)}</div>
+  const c=claimOf(p),other=!c&&schoolClaim(p);
+  const href=u=>u.startsWith("http")?u:"https://"+u;
+  const sites=(p.sources||[]).filter(s=>(SITE[s.site]||s.site)!==SRC[p.source]).map(s=>`<a class="chip muted" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open on ${esc(SITE[s.site]||s.site)}">${esc(SITE[s.site]||s.site)} ↗</a>`).join("");
+  const meta=[p.district?esc(title(p.district)):"",esc(CITY[p.city]||p.city),p.type?esc(p.type):"",p.aff_no?`CBSE ${esc(p.aff_no)}`:""].filter(Boolean).join('<span class="dotsep"> · </span>');
+  const posted=p.posted?`Posted ${p.posted===istDay(new Date())?"today":esc(fmtDay(p.posted))}`:`Found ${esc(fmtWhen(p.first_seen))}`;
+  return `<article class="lead ${isMine(c)?"mine":""}" aria-label="${esc(p.role)} at ${esc(p.school)}">
+    ${fresh(p)}
+    <div class="lbody">
+      <div class="kick">${esc(p.role)}</div>
+      <h3 class="school">${esc(p.school)}</h3>
       <div class="jt">${esc(p.title)}</div>
-      <div class="meta">${esc(p.location||"")}${cbseLine(SCH[p.school_id])}</div>
+      <div class="meta">${meta}${p.head?`<span class="dotsep"> · </span>Principal: ${esc(p.head)}`:""}</div>
       ${p.snippet&&p.snippet!==p.title?`<div class="snip">${esc(p.snippet)}</div>`:""}
-      <div class="chips"><span class="srcchip ${esc(p.source)}">${SRC[p.source]||esc(p.source)}</span>${p.type?`<span class="chip">${esc(p.type)}</span>`:""}${p.sources.some(s=>s.recruiter)?'<span class="chip">Via recruiter</span>':""}${p.isNew?'<span class="chip s">New</span>':""}</div>
+      <div class="chips"><span class="chip ${esc(p.source)}">${esc(SRC[p.source]||p.source)}</span>${p.recruiter?'<span class="chip recruiter">Via recruiter</span>':""}${sites}<span class="chip muted">${posted}</span>${p.still===false?'<span class="chip muted">No longer listed</span>':""}</div>
+      ${other?`<div class="warnline">${esc(other.name||other.email)} is already working this school (${esc(STATUS_L[other.status]||other.status)})</div>`:""}
     </div>
-    <div class="side">
-      <div class="src">${srcs}</div>
-      <div class="when">${esc(when(p))}</div>
-      <div class="acts"><button class="star ${saved.has(p.id)?"on":""}" data-save="${esc(p.id)}" aria-label="Save posting">${saved.has(p.id)?"★":"☆"}</button><a class="btn primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a></div>
-    </div></div>`;
+    <div class="lside">
+      ${ownerBlock(p)}
+      <div class="acts">
+        <a class="btn primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${ICON.ext}Open posting</a>
+        ${p.website?`<a class="btn" href="${esc(href(p.website))}" target="_blank" rel="noopener noreferrer">${ICON.globe}Website</a>`:""}
+        <button class="btn" data-copy="${esc(p.id)}" type="button" aria-label="Copy a short summary of this lead">${ICON.copy}Copy</button>
+      </div>
+    </div></article>`;
 }
-const groupOf=p=>p.isNew?"New in latest update":p.days===0?"Today":p.days===1?"Yesterday":p.days<7?"Earlier this week":p.days<30?"Earlier this month":"Older";
+function groupOf(p){
+  if(S.view==="mine")return STATUS_L[claimOf(p).status]||"Other";
+  return p.isToday?"New today":p.days<7?"This week":"Earlier";
+}
+function emptyState(){
+  if(S.view==="mine")return empty("Your pipeline is empty","Claim a lead from the Leads view so the team knows you're on it. It will be tracked here with its status.","Browse leads","leads");
+  if(!POSTS.length)return empty("No leads yet","Leads appear after each region's first nightly run. This page refreshes itself.");
+  if(S.win==="today")return empty("No new leads today yet","Tonight's run reads the next buckets of schools at 11:30 PM IST. Meanwhile, work this week's leads.","Show this week","win7");
+  return empty("No leads match these filters","Try a wider time range, another district, or clear the search.","Clear filters","clear");
+}
+function empty(h,p,btn,act){return `<div class="empty"><span class="ic">${ICON.search}</span><h3>${esc(h)}</h3><p>${esc(p)}</p>${btn?`<button class="btn primary" data-empty="${act}" type="button">${esc(btn)}</button>`:""}</div>`}
 function renderList(){
-  if(S.view==="schools")return renderSchools();
-  const rows=base();
-  if(!rows.length){
-    $("list").innerHTML=`<div class="empty">${S.view==="saved"?"Nothing saved yet. Tap ☆ on a posting to keep it here.":!POSTS.length?"No postings yet. They appear after each city's first run.":S.win==="new"?"No new postings in the latest update for these filters. Try “This week”.":"No postings match these filters."}</div>`;
-    $("moreBtn").hidden=true;return}
+  const rows=POSTS.filter(p=>match(p));
+  if(S.view==="mine")rows.sort((a,b)=>STATUSES.indexOf(claimOf(a).status)-STATUSES.indexOf(claimOf(b).status)||a.hours-b.hours);
+  const w=POSTS.filter(p=>match(p,"win"));
+  $("cToday").textContent=w.filter(p=>p.isToday).length;$("c7").textContent=w.filter(p=>p.days<7).length;
+  $("c30").textContent=w.filter(p=>p.days<30).length;$("cAll").textContent=w.length;
+  document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.win===S.win)));
+  const schools=new Set(rows.map(p=>p.school_id||p.school)).size;
+  $("result").textContent=rows.length?`${nf(rows.length)} lead${rows.length===1?"":"s"} at ${nf(schools)} school${schools===1?"":"s"}`:"";
+  $("schoolChip").innerHTML=S.school?`<span class="fchip">${esc(S.schoolName||"One school")}<button type="button" data-clearschool aria-label="Show every school">${ICON.x}</button></span>`:"";
+  if(!rows.length){$("list").innerHTML=emptyState();$("moreBtn").hidden=true;return}
   const counts={};rows.forEach(p=>{const g=groupOf(p);counts[g]=(counts[g]||0)+1});
   let html="",cur=null;
-  rows.slice(0,S.limit).forEach(p=>{const g=groupOf(p);if(g!==cur){html+=`<div class="group">${g}<span>${counts[g]}</span></div>`;cur=g}html+=card(p)});
-  $("list").innerHTML=html;$("moreBtn").hidden=rows.length<=S.limit;
+  rows.slice(0,S.limit).forEach(p=>{const g=groupOf(p);if(g!==cur){html+=`<h2 class="group">${esc(g)}<span class="n">${counts[g]}</span></h2>`;cur=g}html+=card(p)});
+  $("list").innerHTML=html;
+  $("moreBtn").hidden=rows.length<=S.limit;$("moreBtn").textContent=`Show more leads (${nf(rows.length-S.limit)} left)`;
 }
-function renderSchools(){
-  const q=S.q.trim().toLowerCase();
-  const list=SCHOOLS.filter(s=>(!S.city||s.city===S.city)&&typeOk(s)&&(!q||(s.name+" "+(s.area||"")).toLowerCase().includes(q)));
-  const open={};POSTS.forEach(p=>{if(p.school_id&&p.days<30)open[p.school_id]=(open[p.school_id]||0)+1});
-  const link=(u,l)=>`<a href="${esc(u.startsWith("http")?u:"https://"+u)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`;
-  const miss=s=>`<span class="muted">${s.checked?"not found":"checking soon"}</span>`;
-  $("list").innerHTML=`<p class="lede" style="margin:0 0 12px">${list.length} schools tracked${S.city?" in "+esc(CITY[S.city]):""}. Websites and careers pages are found automatically; schools without a careers page are still covered through job boards.</p>
-  <table class="sch"><thead><tr><th>School</th><th>City</th><th>Type</th><th>Website</th><th>Careers page</th><th>Instagram</th><th>Openings (30 days)</th></tr></thead><tbody>${
-  list.map(s=>`<tr><td>${esc(s.name)}<div class="muted">${esc(s.area||"")}${s.district&&(s.district||"").toLowerCase()!==(s.area||"").toLowerCase()?" · "+esc(s.district):""}</div>${s.aff_no?`<div class="muted">CBSE aff. ${esc(s.aff_no)}${s.head?" · "+esc(s.head):""}</div>`:""}</td><td>${esc(CITY[s.city])}</td><td>${esc(s.type||"")}</td>
-    <td>${s.website?link(s.website,s.website.replace(/^https?:\/\//,"")):miss(s)}</td>
-    <td>${s.careers.length?s.careers.map((u,i)=>link(u,i?"more":"open")).join(" · "):miss(s)}</td>
-    <td>${s.instagram?link("https://www.instagram.com/"+s.instagram+"/","@"+s.instagram):'<span class="muted">–</span>'}</td>
-    <td>${open[s.id]?`<a href="#" data-pick="${esc(s.id)}">${open[s.id]}</a>`:'<span class="muted">0</span>'}</td></tr>`).join("")}</tbody></table>`;
-  $("moreBtn").hidden=true;
+function renderHead(){
+  const c=S.city?CITY[S.city]:"";
+  const mine=POSTS.filter(p=>{const x=claimOf(p);return isMine(x)&&!["won","lost"].includes(x.status)}).length;
+  $("mineCount").textContent=mine;$("mineCount").hidden=!mine;
+  document.querySelectorAll(".views button").forEach(b=>{if(b.dataset.view===S.view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
+  if(S.view==="mine"){$("eyebrow").textContent="My pipeline";$("h1").textContent=MYNAME?`${MYNAME.split(" ")[0]}'s leads`:"My leads";
+    $("lede").textContent="Leads you've claimed, by status. Keep the status current so nobody else on the team calls the same school.";}
+  else if(S.view==="schools"){$("eyebrow").textContent="Directory";$("h1").textContent="Schools we track";
+    $("lede").textContent="Every school in the round-robin, from our list and the CBSE affiliated-schools directory. Schools with recent openings come first.";}
+  else{$("eyebrow").textContent=c?`Lead desk · ${c}`:"Lead desk";$("h1").textContent=c?`School hiring leads in ${c}`:"School hiring leads";
+    $("lede").textContent="Schools hiring psychologists, special educators, occupational, speech and behaviour therapists, found on careers pages, Instagram and job boards. Newest first.";}
 }
-function render(){renderNav();renderStats();renderList()}
-function setView(v){S.view=v;document.querySelectorAll(".seg button").forEach(b=>b.classList.toggle("on",b.dataset.view===v));
-  $("tabs").style.display=v==="list"?"":"none";$("school").style.display=v==="schools"?"none":"";}
+function render(){
+  if(!D)return;
+  const v=S.view;
+  $("leads").hidden=v==="schools";$("dirSec").hidden=v!=="schools";
+  $("kpis").hidden=v==="schools";document.querySelector(".overview").hidden=v!=="leads";
+  $("tabs").hidden=v==="mine";$("unclaimed").closest(".toggle").hidden=v==="mine";
+  renderHead();
+  if(v==="schools"){loadDir();return}
+  renderHealth();renderKpis();if(v==="leads")renderCities();renderList();
+}
+function setView(v){S.view=v;S.limit=PAGE;if(v!=="leads")S.status=S.status==="mine"?"":S.status;savePrefs();fillSelects();render();window.scrollTo({top:0})}
 
-document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-city],[data-role],[data-src],[data-win],[data-view],[data-save],[data-pick]");if(!t)return;
-  if(t.dataset.save){const id=t.dataset.save;saved.has(id)?saved.delete(id):saved.add(id);persist();render();return}
-  if(t.dataset.pick){e.preventDefault();const s=SCHOOLS.find(x=>x.id===t.dataset.pick);if(!s)return;
-    S.city=s.city;S.win="30";fillSchools();S.school=s.id;$("school").value=s.id;setView("list")}
-  if(t.dataset.city!==undefined){S.city=t.dataset.city;fillSchools()}
-  if(t.dataset.role!==undefined)S.role=(t.classList.contains("stat")&&S.role===t.dataset.role)?"":t.dataset.role;
-  if(t.dataset.src!==undefined)S.src=t.dataset.src;
-  if(t.dataset.win){S.win=t.dataset.win;if(S.view!=="list")setView("list")}
-  if(t.dataset.view)setView(t.dataset.view);
-  S.limit=50;render();
+// ---------- claims ----------
+async function postClaim(body){
+  const r=await api("/api/claims",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===409){if(j.claim)CLAIMS.set(j.claim.post_id,j.claim);toast(j.error||"Someone else has this lead");render();return null}
+  if(!r.ok){toast(j.detail||"Couldn't save. Try again.");return null}
+  if(j.released)CLAIMS.delete(body.post_id);else if(j.claim)CLAIMS.set(j.claim.post_id,j.claim);
+  render();return j;
+}
+let dlgPost=null;
+function openDialog(id){
+  const p=POSTS.find(x=>x.id===id),c=claimOf(p);if(!p||!c)return;dlgPost=id;
+  $("dlgSub").textContent=`${p.role} · ${p.school}`;$("dlgStatus").value=c.status;$("dlgNote").value=c.note||"";
+  $("dlg").showModal();$("dlgNote").focus();
+}
+$("dlg").addEventListener("close",async()=>{
+  const v=$("dlg").returnValue,id=dlgPost;dlgPost=null;if(!id)return;
+  if(v==="save"){if(await postClaim({post_id:id,status:$("dlgStatus").value,note:$("dlgNote").value}))toast("Lead updated")}
+  if(v==="release"){if(await postClaim({post_id:id,release:true}))toast("Lead released to the team")}
 });
-$("q").addEventListener("input",e=>{S.q=e.target.value;S.limit=50;render()});
-["school","stype"].forEach(k=>$(k).addEventListener("change",e=>{S[k]=e.target.value;S.limit=50;render()}));
-$("moreBtn").onclick=()=>{S.limit+=50;renderList()};
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}catch(e){
+    const a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();
+    let ok=false;try{ok=document.execCommand("copy")}catch(_){}a.remove();return ok}
+}
+
+// ---------- directory (server-paged) ----------
+const DS={city:"",district:"",type:"",q:"",page:1};let dirSeq=0,dirT=0;
+function dirParams(extra){const u=new URLSearchParams();for(const k of ["city","district","type","q"])if(DS[k])u.set(k,DS[k]);
+  Object.entries(extra||{}).forEach(([k,v])=>u.set(k,v));return u.toString()}
+async function loadDir(){
+  const seq=++dirSeq;
+  $("dcsv").href="/api/schools/directory?"+dirParams({csv:"true"});
+  if(!$("dir").querySelector("table"))$("dir").innerHTML='<div class="sk sk-row"></div>'.repeat(6);
+  else $("dir").setAttribute("aria-busy","true");
+  try{
+    const r=await api("/api/schools/directory?"+dirParams({page:DS.page}));if(!r.ok)throw new Error(r.status);
+    const j=await r.json();if(seq!==dirSeq)return;renderDir(j);
+  }catch(e){if(e&&e.signedOut)return;$("dir").innerHTML=empty("Can't load the directory","The server didn't answer. Try again in a minute.")}
+  finally{$("dir").removeAttribute("aria-busy")}
+}
+function renderDir(j){
+  if(DS.city){$("dDistrict").innerHTML=opt("","All districts",DS.district)+j.districts.map(d=>opt(d.name,`${title(d.name)} (${nf(d.schools)})`,DS.district)).join("");$("dDistrict").disabled=false}
+  else{$("dDistrict").innerHTML=opt("","Pick a region for districts","");$("dDistrict").disabled=true}
+  if(!j.schools.length){$("dir").innerHTML=empty("No schools match","Try another district, type or search.");return}
+  const link=(u,l)=>`<a href="${esc(u.startsWith("http")?u:"https://"+u)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`;
+  const miss=s=>`<span class="muted">${s.checked?"Not found":"Checking soon"}</span>`;
+  const from=(j.page-1)*j.per_page+1,to=from+j.schools.length-1;
+  $("dir").innerHTML=`<table class="sch"><thead><tr><th>School</th><th>Region</th><th>Type</th><th>Website</th><th>Careers page</th><th>Instagram</th><th>Openings (30 days)</th></tr></thead><tbody>${
+    j.schools.map(s=>`<tr><td><div class="nm">${esc(s.name)}</div><div class="muted">${esc([s.area,s.district&&(s.district||"").toLowerCase()!==(s.area||"").toLowerCase()?title(s.district):""].filter(Boolean).join(" · "))}</div>${s.aff_no?`<div class="muted">CBSE ${esc(s.aff_no)}${s.head?" · "+esc(s.head):""}</div>`:""}</td>
+      <td data-l="Region">${esc(CITY[s.city]||s.city)}</td><td data-l="Type">${esc(s.type||"–")}</td>
+      <td data-l="Website">${s.website?link(s.website,s.website.replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,"")):miss(s)}</td>
+      <td data-l="Careers">${s.careers.length?s.careers.map((u,i)=>link(u,i?"more":"Open")).join(" · "):miss(s)}</td>
+      <td data-l="Instagram">${s.instagram?link("https://www.instagram.com/"+s.instagram+"/","@"+s.instagram):'<span class="muted">–</span>'}</td>
+      <td data-l="Openings">${s.open?`<button class="openbtn" data-pick="${esc(s.id)}" data-pickname="${esc(s.name)}" data-pickcity="${esc(s.city)}" type="button">${s.open} open</button>`:'<span class="muted">0</span>'}</td></tr>`).join("")}</tbody></table>
+    <div class="pager"><span class="num">${nf(from)}–${nf(to)} of ${nf(j.total)} schools</span><span class="pg">
+      <button class="btn sm" data-page="${j.page-1}" type="button" ${j.page<=1?"disabled":""}>Previous</button>
+      <span class="num">Page ${j.page} of ${nf(j.pages)}</span>
+      <button class="btn sm" data-page="${j.page+1}" type="button" ${j.page>=j.pages?"disabled":""}>Next</button></span></div>`;
+}
+
+// ---------- events ----------
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("[data-view],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-empty],[data-clearschool]");if(!t)return;
+  const d=t.dataset;
+  if(d.view){setView(d.view);return}
+  if(d.claim){t.disabled=true;if(await postClaim({post_id:d.claim}))toast("Claimed. The team will see it's yours.");t.disabled=false;return}
+  if(d.edit){openDialog(d.edit);return}
+  if(d.copy){const p=POSTS.find(x=>x.id===d.copy);if(p&&await copyText(summary(p)))toast("Summary copied for WhatsApp or email");else toast("Couldn't copy");return}
+  if(d.page){DS.page=+d.page;loadDir();$("dirSec").scrollIntoView({block:"start"});return}
+  if(d.pick){S.school=d.pick;S.schoolName=d.pickname;S.city=d.pickcity;S.district="";S.win="all";S.unclaimed=false;S.status="";setView("leads");return}
+  if(d.clearschool!==undefined){S.school="";S.schoolName=""}
+  if(d.city!==undefined){S.city=S.city===d.city?"":d.city;S.district="";fillSelects()}
+  if(d.win)S.win=d.win;
+  if(d.kwin){S.win=d.kwin;S.unclaimed=false;$("unclaimed").checked=false}
+  if(d.kunclaimed){S.unclaimed=!S.unclaimed;if(S.unclaimed&&(S.win==="today"||S.win==="7"))S.win="30";$("unclaimed").checked=S.unclaimed}
+  if(d.kstatus){S.status=S.status===d.kstatus?"":d.kstatus;fillSelects()}
+  if(d.empty){if(d.empty==="leads"){setView("leads");return}if(d.empty==="win7")S.win="7";
+    if(d.empty==="clear"){Object.assign(S,{q:"",district:"",role:"",src:"",status:"",unclaimed:false,school:"",schoolName:"",win:"all"});$("q").value="";fillSelects()}}
+  S.limit=PAGE;savePrefs();render();
+});
+document.addEventListener("change",async e=>{
+  const t=e.target;
+  if(t.dataset.status){const r=await postClaim({post_id:t.dataset.status,status:t.value});if(r)toast("Status: "+STATUS_L[t.value]);return}
+  const map={fCity:"city",fDistrict:"district",fRole:"role",fSrc:"src",fStatus:"status"};
+  if(map[t.id]){S[map[t.id]]=t.value;if(t.id==="fCity"){S.district="";fillSelects()}S.limit=PAGE;savePrefs();render();return}
+  if(t.id==="unclaimed"){S.unclaimed=t.checked;S.limit=PAGE;savePrefs();render();return}
+  if(t.id==="dCity"){DS.city=t.value;DS.district="";DS.page=1;loadDir();return}
+  if(t.id==="dDistrict"){DS.district=t.value;DS.page=1;loadDir();return}
+  if(t.id==="dType"){DS.type=t.value;DS.page=1;loadDir();return}
+});
+let qT=0;
+$("q").addEventListener("input",e=>{clearTimeout(qT);qT=setTimeout(()=>{S.q=e.target.value;S.limit=PAGE;renderList()},120)});
+$("dq").addEventListener("input",e=>{clearTimeout(dirT);dirT=setTimeout(()=>{DS.q=e.target.value.trim();DS.page=1;loadDir()},250)});
+$("moreBtn").onclick=()=>{S.limit+=PAGE;renderList()};
+document.addEventListener("keydown",e=>{
+  if(e.key==="/"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)&&!$("dlg").open){e.preventDefault();(S.view==="schools"?$("dq"):$("q")).focus()}
+});
 $("csv").onclick=()=>{
-  const q=v=>`"${String(v==null?"":v).replace(/"/g,'""')}"`;let rows;
-  if(S.view==="schools"){
-    rows=[["City","School","Area","District","Type","CBSE affiliation","Principal","Website","Careers pages","Instagram"],...SCHOOLS.filter(s=>!S.city||s.city===S.city).map(s=>[CITY[s.city],s.name,s.area,s.district,s.type,s.aff_no,s.head,s.website,s.careers.join(" | "),s.instagram?"https://www.instagram.com/"+s.instagram+"/":""])];
-  }else{
-    rows=[["City","School","School type","Role","Title","Details","Found on","Link","Posted or first seen","Still listed"],...base().map(p=>[CITY[p.city],p.school,p.type,p.role,p.title,p.snippet,SRC[p.source],p.url,p.eff,p.still?"Yes":"No"])];
-  }
+  const q=v=>`"${String(v==null?"":v).replace(/"/g,'""')}"`;
+  const rows=[["Found","City","District","School","School type","CBSE affiliation","Role","Title","Source","Link","School website","Posted","Still listed","Claimed by","Status","Note"],
+    ...POSTS.filter(p=>match(p)).map(p=>{const c=claimOf(p)||{};return [p.day,CITY[p.city],title(p.district),p.school,p.type,p.aff_no,p.role,p.title,SRC[p.source]+(p.recruiter?" (via recruiter)":""),p.url,p.website,p.posted,p.still?"Yes":"No",c.name||"",c.status||"",c.note||""]})];
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["﻿"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv"}));
-  a.download=`cittaa-school-jobs-${S.view==="schools"?"schools-":""}${istDay(new Date())}.csv`;document.body.appendChild(a);a.click();a.remove();
+  a.download=`cittaa-school-leads-${istDay(new Date())}.csv`;document.body.appendChild(a);a.click();a.remove();
 };
+
 load();
+setInterval(()=>{if(!document.hidden&&!$("dlg").open)load(true)},120000);
 api("/api/me").then(r=>r.ok?r.json():null).then(m=>{
-  if(!m||!m.email)return;const w=$("who");const nm=m.name||m.email;
-  w.innerHTML=`<span class="av" aria-hidden="true">${esc(nm.trim().charAt(0).toUpperCase())}</span><span class="nm" title="${esc(m.email)}">${esc(nm)}</span><a class="out" href="/logout">Sign out</a>`;
-  w.setAttribute("aria-label","Signed in as "+nm);w.hidden=false;
+  if(!m||!m.email)return;const w=$("who");const nm=m.name||m.email;MYNAME=m.name||"";
+  w.innerHTML=`<span class="av" aria-hidden="true">${esc(initials(nm))}</span><span class="nm" title="${esc(m.email)}">${esc(nm)}</span><a class="out" href="/logout">Sign out</a>`;
+  w.setAttribute("aria-label","Signed in as "+nm);w.hidden=false;if(S.view==="mine")renderHead();
 }).catch(()=>{});
 })();
