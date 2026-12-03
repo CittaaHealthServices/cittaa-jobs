@@ -126,7 +126,7 @@ def search_links(http: Http, query: str) -> list[str]:
     return out
 
 
-WIKI_UA = "CittaaJobsBot/1.0 (https://cittaa-jobs.up.railway.app; cittaagroups@gmail.com)"
+WIKI_UA = "CittaaJobsBot/1.0 (https://schoolleads.cittaahealth.com; cittaagroups@gmail.com)"
 _STOP = {"the", "school", "high", "public", "international", "of", "and", "&", "senior", "secondary", "academy"}
 
 

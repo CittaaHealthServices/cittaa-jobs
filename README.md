@@ -50,7 +50,7 @@ until then the site is open. The Google OAuth client (Web application) needs thi
 
 - `DATABASE_URL`: set by Railway from the Postgres service.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Google sign-in (web service).
-- `PUBLIC_URL`: the site's address, e.g. `https://cittaa-jobs.up.railway.app`.
+- `PUBLIC_URL`: the site's address, e.g. `https://schoolleads.cittaahealth.com`.
 - `ALLOWED_DOMAINS`: comma-separated email domains allowed in (default `cittaa.in`).
 - `RUN_KEY`: secret for starting a run by hand:
   `curl -X POST "https://<site>/api/run?key=$RUN_KEY"` (add `&backfill=true` to refill 30 days).

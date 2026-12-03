@@ -18,7 +18,7 @@ PY=$(command -v python3)
 
 echo "2/4 Saving settings"
 cat > "$HOME_DIR/settings.env" <<EOF
-SITE_URL=https://cittaa-jobs.up.railway.app
+SITE_URL=https://schoolleads.cittaahealth.com
 INGEST_KEY=$KEY
 IG_USER=$IG_USER
 EOF
