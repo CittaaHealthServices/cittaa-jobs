@@ -44,7 +44,7 @@ app = FastAPI(title="Schools Leads", docs_url=None, redoc_url=None, openapi_url=
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 IS_HTTPS = os.environ.get("RAILWAY_ENVIRONMENT") is not None or os.environ.get("PUBLIC_URL", "").startswith("https")
 OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico",
-              "/api/ingest/instagram"}  # the last checks its own key
+              "/api/ingest/instagram", "/api/ingest/instagram/seen"}  # these check their own key
 
 
 @app.middleware("http")
@@ -246,8 +246,21 @@ async def ingest_instagram(request: Request):
     items = body.get("posts") if isinstance(body, dict) else None
     if not isinstance(items, list) or len(items) > 2000:
         raise HTTPException(status_code=400, detail="Send {\"posts\": [...]}")
+    from .instagram_posts import parse_post
     from .roles import ROLES
     from .schools import _pid, save_posts
+    # Items may be raw posts (caption and/or poster_text, as read in a browser): the site picks out the roles.
+    expanded, seen = [], {}
+    for it in items:
+        if isinstance(it, dict) and ("caption" in it or "poster_text" in it) and "role" not in it:
+            seen[str(it.get("shortcode"))] = str(it.get("posted") or date.today().isoformat())
+            for p in parse_post(it.get("caption"), it.get("poster_text"), default_city=it.get("default_city") or None):
+                expanded.append({**p, "shortcode": it.get("shortcode"), "handle": it.get("handle"), "posted": it.get("posted")})
+        else:
+            expanded.append(it)
+    if seen:
+        _remember_seen(seen)
+    items = expanded
     by_city: dict[str, list] = {}
     skipped = 0
     for it in items:
@@ -279,6 +292,36 @@ async def ingest_instagram(request: Request):
             new += save_posts(conn, city, posts, None, now)
     _cache["schools"] = None
     return {"received": len(items), "saved": sum(map(len, by_city.values())), "new": new, "skipped": skipped}
+
+
+def _ig_key_ok(request: Request) -> bool:
+    expected = os.environ.get("INGEST_KEY", "")
+    key = request.headers.get("X-Ingest-Key", "") or request.query_params.get("key", "")
+    return bool(expected) and secrets.compare_digest(key, expected)
+
+
+def _remember_seen(new: dict[str, str]) -> None:
+    """Shortcodes of Instagram posts already read (kept 60 days), so a daily check skips them."""
+    T = db.settings
+    cutoff = (date.today() - timedelta(days=60)).isoformat()
+    with db.engine.begin() as conn:
+        row = conn.execute(select(T.c.value).where(T.c.key == "ig_seen")).first()
+        seen = json.loads(row[0]) if row else {}
+        seen.update(new)
+        seen = {k: v for k, v in seen.items() if v >= cutoff}
+        if row:
+            conn.execute(T.update().where(T.c.key == "ig_seen").values(value=json.dumps(seen)))
+        else:
+            conn.execute(T.insert().values(key="ig_seen", value=json.dumps(seen)))
+
+
+@app.get("/api/ingest/instagram/seen")
+def instagram_seen(request: Request):
+    if not _ig_key_ok(request):
+        raise HTTPException(status_code=403, detail="Wrong key")
+    with db.engine.connect() as conn:
+        row = conn.execute(select(db.settings.c.value).where(db.settings.c.key == "ig_seen")).first()
+    return {"seen": sorted(json.loads(row[0])) if row else []}
 
 
 @app.get("/")

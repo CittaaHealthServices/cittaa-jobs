@@ -87,3 +87,21 @@ def test_mac_script_reads_a_profile_once_and_skips_old_posts(monkeypatch, tmp_pa
     assert all(p["shortcode"] == "NEWPOST001" for p in found)
     monkeypatch.setattr(ri, "read_poster", lambda p: (_ for _ in ()).throw(AssertionError("read twice")))
     assert ri.read_profile(L, "teacher_jobs_hyderabad", "hyderabad", datetime.now(timezone.utc) - timedelta(days=30), cache)[1] == 0
+
+
+def test_raw_posts_from_the_browser_are_parsed_and_remembered(monkeypatch):
+    db.meta.drop_all(db.engine)
+    db.init()
+    monkeypatch.setenv("INGEST_KEY", "k" * 20)
+    h = {"X-Ingest-Key": "k" * 20}
+    gms = ("GMS MODEL SCHOOLS – WE ARE HIRING! Gowtham Model Schools invites applications for Pre-Primary, Primary "
+           "& High School Teacher positions across all branches in Hyderabad. Subjects: Telugu, Hindi, English")
+    raw = [{"shortcode": "Dgb2Ik-yh2d", "handle": "teacher_jobs_hyderabad", "caption": gms, "posted": "2026-12-01",
+            "default_city": "hyderabad"},
+           {"shortcode": "DgOther0001", "handle": "teacher_jobs_hyderabad", "caption": "", "poster_text": POSTER,
+            "posted": "2026-12-02", "default_city": "hyderabad"}]
+    with TestClient(web.app) as c:
+        assert c.get("/api/ingest/instagram/seen").status_code == 403
+        r = c.post("/api/ingest/instagram", json={"posts": raw}, headers=h).json()
+        assert r["saved"] == 2 and r["new"] == 2          # only the second post has our roles (2 of them)
+        assert c.get("/api/ingest/instagram/seen", headers=h).json()["seen"] == ["DgOther0001", "Dgb2Ik-yh2d"]
