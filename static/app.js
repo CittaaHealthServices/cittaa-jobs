@@ -26,10 +26,17 @@ function prep(p,today){
   return p;
 }
 
+// Any API call that comes back 401 means the sign-in has ended: go to the sign-in page and come back here after.
+const toLogin=()=>{location.replace("/login?next="+encodeURIComponent(location.pathname+location.search+location.hash))};
+async function api(url){
+  const r=await fetch(url,{cache:"no-store",credentials:"same-origin"});
+  if(r.status===401){toLogin();throw Object.assign(new Error("signed out"),{signedOut:true})}
+  return r;
+}
+
 async function load(){
   try{
-    const r=await fetch("/api/schools",{cache:"no-store"});
-    if(r.status===401){location.href="/login?next=/";return}
+    const r=await api("/api/schools");
     if(!r.ok)throw new Error(r.status);
     D=await r.json();CITY=Object.fromEntries(D.cities.map(c=>[c.key,c.name]));
     const today=istDay(new Date());
@@ -39,6 +46,7 @@ async function load(){
     renderStatus();fillSchools();render();
     if(D.running.length)setTimeout(load,90000);
   }catch(e){
+    if(e&&e.signedOut)return;
     console.error(e);
     $("status").innerHTML=`<div class="banner warn"><div><div class="k">Can't load postings</div><div class="t">The server didn't answer. Refresh the page in a minute.</div></div></div>`;
     $("list").innerHTML="";
@@ -58,7 +66,8 @@ function renderStatus(){
     if(!x)return `<span class="pill part">${esc(CITY[k])} · ${D.running.includes(k)?"running":"not run yet"}</span>`;
     const st=x.stats||{},probs=[];
     if(st.instagram&&st.instagram.blocked)probs.push("Instagram blocked");
-    if(st.boards&&Object.values(st.boards).every(b=>!b.kept&&b.failed_searches))probs.push("job boards blocked");
+    const boards=st.boards?Object.values(st.boards):[];
+    if(boards.length&&boards.every(b=>!b.kept&&b.failed_searches))probs.push("job boards blocked");
     const cls=x.status==="failed"?"bad":probs.length?"part":"good";
     const tip=[st.discovery?`${st.discovery.websites} websites, ${st.discovery.careers_pages} careers pages, ${st.discovery.instagram} Instagram accounts found`:"",
       st.instagram&&st.instagram.blocked?`Instagram: ${st.instagram.blocked}`:""].filter(Boolean).join("\n");
@@ -198,8 +207,9 @@ $("csv").onclick=()=>{
   a.download=`cittaa-school-jobs-${S.view==="schools"?"schools-":""}${istDay(new Date())}.csv`;document.body.appendChild(a);a.click();a.remove();
 };
 load();
-fetch("/api/me",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(m=>{
-  if(!m||!m.email)return;const w=$("who");
-  w.innerHTML=`<span class="nm">${esc(m.name||m.email)}</span><a href="/logout">Sign out</a>`;w.hidden=false;
+api("/api/me").then(r=>r.ok?r.json():null).then(m=>{
+  if(!m||!m.email)return;const w=$("who");const nm=m.name||m.email;
+  w.innerHTML=`<span class="av" aria-hidden="true">${esc(nm.trim().charAt(0).toUpperCase())}</span><span class="nm" title="${esc(m.email)}">${esc(nm)}</span><a class="out" href="/logout">Sign out</a>`;
+  w.setAttribute("aria-label","Signed in as "+nm);w.hidden=false;
 }).catch(()=>{});
 })();

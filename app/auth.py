@@ -1,6 +1,7 @@
-"""Sign in with Google, limited to Cittaa accounts (ALLOWED_DOMAINS, default cittaa.in).
+"""Sign in with Google, limited to the team (app/team.py, or ALLOWED_EMAILS).
 
-Sign-in is required once GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set on the web service.
+Sign-in is required once GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set on the web service, and always
+on Railway (or with AUTH_REQUIRED=1), so the site is never open just because the Google settings are missing.
 The session is one signed, httpOnly cookie that lasts SESSION_DAYS.
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ import urllib.request
 from fastapi import Request
 from sqlalchemy import select
 
-from . import db
+from . import db, team
 
 log = logging.getLogger("auth")
 COOKIE = "cj_session"
@@ -44,12 +45,30 @@ def enabled() -> bool:
     return bool(client_id() and client_secret())
 
 
+def required() -> bool:
+    """Whether every page needs a signed-in team member. True once Google sign-in is set up, with
+    AUTH_REQUIRED=1, and on Railway unless AUTH_REQUIRED=0."""
+    if enabled():
+        return True
+    flag = os.environ.get("AUTH_REQUIRED", "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    return bool(os.environ.get("RAILWAY_ENVIRONMENT"))
+
+
+def user_allowed(email: str | None) -> bool:
+    """Whether this address may use the site (the team list)."""
+    return team.email_allowed(email)
+
+
 def allowed_domains() -> list[str]:
     raw = os.environ.get("ALLOWED_DOMAINS", "cittaa.in")
     return [d.strip().lower().lstrip("@") for d in raw.split(",") if d.strip()]
 
 
-def domain_ok(email: str) -> bool:
+def domain_ok(email: str) -> bool:  # kept for older callers; sign-in uses user_allowed
     return email.lower().rsplit("@", 1)[-1] in allowed_domains()
 
 
@@ -109,7 +128,7 @@ def unsign(token: str | None) -> dict | None:
 
 def current_user(request: Request) -> dict | None:
     p = unsign(request.cookies.get(COOKIE))
-    if not p or not p.get("email") or not domain_ok(p["email"]):
+    if not p or not p.get("email") or not user_allowed(p["email"]):
         return None
     return p
 
@@ -133,9 +152,9 @@ def google_redirect(request: Request, state: str) -> str:
         "response_type": "code", "scope": "openid email profile", "state": state,
         "prompt": "select_account",
     }
-    doms = allowed_domains()
+    doms = {e.rsplit("@", 1)[-1] for e in team.allowed_emails()}
     if len(doms) == 1:
-        params["hd"] = doms[0]  # Google shows only accounts from this domain
+        params["hd"] = doms.pop()  # Google shows only accounts from this domain
     return AUTH_URL + "?" + urllib.parse.urlencode(params)
 
 
@@ -165,8 +184,8 @@ def finish_google(request: Request, code: str) -> tuple[dict | None, str | None]
     email = str(info.get("email", "")).lower()
     if not email or not info.get("email_verified"):
         return None, "Google didn't confirm that email address."
-    if not domain_ok(email):
-        return None, f"Use your Cittaa account ({', '.join('@' + d for d in allowed_domains())})."
+    if not user_allowed(email):
+        return None, "This account doesn't have access to Schools Leads. Ask Sairam to add you."
     return {"email": email, "name": info.get("name") or email.split("@")[0]}, None
 
 
