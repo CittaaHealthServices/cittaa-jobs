@@ -487,3 +487,15 @@ def test_mac_script_reads_school_accounts_and_stops_at_a_block(monkeypatch):
     found, problems, blocked = ri.read_schools(None, batch, datetime.now(UTC), {}, sleep=waits.append)
     assert [f["school"] for f in found] == ["School One"] and problems == ["gone"] and blocked == "blocked_one"
     assert len(waits) == 2 and all(8 <= w <= 20 for w in waits)
+
+
+def test_district_comes_only_from_state_cell():
+    from app.cbse import parse_rows
+    html = ('<table id="myTable"><tr><td>1</td><td>Aff. No. :130001 Sch. Code:1</td>'
+            '<td>State : TELANGANA District : NIZAMABAD</td><td>Secondary Level</td>'
+            '<td>Name : KV BODHAN Head/Principal Name: A B</td>'
+            '<td>Address : BODHAN District : NIZAMABAD, TELANGANA - 503180 Website : https://bodhantown.kvs.ac.in</td>'
+            '<td>View</td></tr></table>')
+    (row,) = parse_rows(html)
+    assert row["district"] == "NIZAMABAD"
+    assert row["website"].startswith("https://bodhantown.kvs.ac.in")

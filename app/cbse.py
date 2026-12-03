@@ -163,8 +163,10 @@ def parse_rows(html: str) -> list[dict]:
                 row["aff_no"] = m and m.group(1)
                 m = re.search(r"Sch\.?\s*Code\s*:?\s*(\d+)", c, re.I)
                 row["school_code"] = m and m.group(1)
-            elif re.search(r"District\s*:", c, re.I):
-                row["district"] = _after("District", c) or None
+            elif re.match(r"State\s*:", c, re.I) and re.search(r"District\s*:", c, re.I):
+                # only the State/District cell; addresses can also contain "District :"
+                d = _after("District", c).split(",")[0].strip()
+                row["district"] = d or None
             elif re.match(r"Name\s*:", c, re.I):
                 if re.search(r"Head\s*/?\s*Principal\s*Name", c, re.I):
                     row["name"] = _after("Name", c, r"Head\s*/?\s*Principal\s*Name")
