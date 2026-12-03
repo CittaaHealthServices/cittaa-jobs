@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from . import auth, collect, db, mailer, notify, team
+from . import auth, collect, db, mailer, notify, outreach, team
 from .roles import CITIES
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -431,6 +431,134 @@ async def api_claim(request: Request):
                                      "claim": _claim_out(cur)}, status_code=409)
         row = conn.execute(select(C).where(C.c.post_id == pid)).mappings().first()
     return {"claim": _claim_out(row)}
+
+
+# ---------- contacts: the call sheet, and outreach drafts (nothing is sent here) ----------
+def _phones(v):
+    return outreach.as_json_phones(v)
+
+
+@app.get("/api/contacts")
+def api_contacts(request: Request, city: str = "", district: str = "", q: str = "", have: str = "",
+                 page: int = 1, csv: bool = False):
+    """The call sheet: active schools with phone, e-mail, principal and current openings. Schools with
+    open roles come first, then those we can reach by phone, then by name. `have`=phone|email|any limits
+    it to schools with that contact. With csv=true, downloads the whole filtered sheet."""
+    _user(request)   # team only
+    from sqlalchemy import func
+    S, P = db.schools, db.school_posts
+    if city and city not in CITIES:
+        raise HTTPException(status_code=400, detail="Unknown city")
+    q = q.strip()[:80]
+    conds = [S.c.active.is_(True)]
+    if city:
+        conds.append(S.c.city == city)
+    if district:
+        conds.append(func.upper(func.coalesce(S.c.district, S.c.area, "")) == district.strip().upper())
+    if have == "phone":
+        conds.append(S.c.phone.is_not(None))
+    elif have == "email":
+        conds.append(S.c.email.is_not(None))
+    elif have == "any":
+        conds.append(or_(S.c.phone.is_not(None), S.c.email.is_not(None)))
+    elif have:
+        raise HTTPException(status_code=400, detail="have must be phone, email or any")
+    if q:
+        pat = _like(q)
+        conds.append(or_(*(col.ilike(pat, escape="\\") for col in
+                           (S.c.name, S.c.area, S.c.district, S.c.head, S.c.phone, S.c.email))))
+    since = datetime.now(UTC) - timedelta(days=30)
+    opens = (select(P.c.school_id, func.count().label("n")).where(P.c.school_id.is_not(None), P.c.first_seen >= since)
+             .group_by(P.c.school_id).subquery())
+    n_open = func.coalesce(opens.c.n, 0)
+    base = select(S, n_open.label("open")).select_from(S.outerjoin(opens, opens.c.school_id == S.c.id)).where(*conds)
+    page = max(1, page)
+    with db.engine.connect() as conn:
+        total = conn.execute(select(func.count()).select_from(S).where(*conds)).scalar() or 0
+        reachable = conn.execute(select(func.count()).select_from(S).where(
+            *conds, or_(S.c.phone.is_not(None), S.c.email.is_not(None)))).scalar() or 0
+        ordered = base.order_by(desc(n_open), desc(S.c.phone.is_not(None)), desc(S.c.email.is_not(None)),
+                                S.c.name, S.c.id)
+        if not csv:
+            ordered = ordered.limit(DIRECTORY_PAGE).offset((page - 1) * DIRECTORY_PAGE)
+        rows = conn.execute(ordered).mappings().all()
+        ids = [x["id"] for x in rows]
+        roles_by: dict[str, list[str]] = {}
+        if ids:
+            for sid, role in conn.execute(select(P.c.school_id, P.c.role).where(
+                    P.c.school_id.in_(ids), P.c.first_seen >= since).distinct()):
+                roles_by.setdefault(sid, []).append(role)
+        districts = []
+        if city:
+            dcol = func.coalesce(S.c.district, S.c.area)
+            districts = [{"name": d, "schools": n} for d, n in conn.execute(
+                select(dcol, func.count()).where(S.c.active.is_(True), S.c.city == city, dcol.is_not(None), dcol != "")
+                .group_by(dcol).order_by(dcol)).all()]
+
+    def out(x):
+        roles = outreach.openings_for([{"role": r} for r in roles_by.get(x["id"], [])])
+        return {"id": x["id"], "city": x["city"], "name": x["name"], "area": x["area"],
+                "district": x["district"], "type": x["type"], "head": x["head"], "website": x["website"],
+                "phone": _phones(x["phone"]), "email": _phones(x["email"]),
+                "contact_source": x["contact_source"], "open": int(x["open"] or 0), "open_roles": roles}
+    if csv:
+        import csv as _csv
+        import io
+        buf = io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow(["City", "School", "Area", "District", "Type", "Principal", "Phone", "Email", "Website",
+                    "Open roles (30d)", "Openings (30d)", "Contact source"])
+        for x in map(out, rows):
+            w.writerow([CITIES[x["city"]]["name"] if x["city"] in CITIES else x["city"], x["name"], x["area"],
+                        x["district"], x["type"], x["head"], "; ".join(x["phone"]), "; ".join(x["email"]),
+                        x["website"], ", ".join(x["open_roles"]), x["open"], x["contact_source"] or ""])
+        name = f"cittaa-call-sheet-{city or 'all'}-{date.today().isoformat()}.csv"
+        from fastapi.responses import Response
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+    return JSONResponse({"total": total, "reachable": reachable, "page": page, "per_page": DIRECTORY_PAGE,
+                         "pages": max(1, -(-total // DIRECTORY_PAGE)), "schools": [out(x) for x in rows],
+                         "districts": districts}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/outreach")
+def api_outreach(request: Request, school_id: str = "", post_id: str = ""):
+    """Draft outreach for one school: an intro e-mail, a follow-up and a phone call script, personalised.
+    Pass school_id (a directory school) or post_id (a lead). Nothing is sent — these are drafts to review."""
+    _user(request)
+    S, P = db.schools, db.school_posts
+    since = datetime.now(UTC) - timedelta(days=90)
+    with db.engine.connect() as conn:
+        school = None
+        if school_id:
+            school = conn.execute(select(S).where(S.c.id == school_id)).mappings().first()
+        elif post_id:
+            post = conn.execute(select(P).where(P.c.id == post_id)).mappings().first()
+            if not post:
+                raise HTTPException(status_code=404, detail="No such lead")
+            if post["school_id"]:
+                school = conn.execute(select(S).where(S.c.id == post["school_id"])).mappings().first()
+            if not school:   # a job-board lead with no matched directory school
+                school = {"name": post["school_name"], "city": post["city"], "area": post["location"],
+                          "head": None, "phone": None, "email": None, "website": None}
+        else:
+            raise HTTPException(status_code=400, detail="Pass school_id or post_id")
+        if not school:
+            raise HTTPException(status_code=404, detail="No such school")
+        school = dict(school)
+        roles = []
+        if school.get("id"):
+            roles = [r for (r,) in conn.execute(select(P.c.role).where(
+                P.c.school_id == school["id"], P.c.first_seen >= since).distinct())]
+    openings = outreach.openings_for([{"role": r} for r in roles])
+    return JSONResponse({
+        "school": {"name": school.get("name"), "head": school.get("head"),
+                   "phone": _phones(school.get("phone")), "email": _phones(school.get("email")),
+                   "website": school.get("website"), "open_roles": openings},
+        "intro": outreach.intro(school, openings), "follow_up": outreach.follow_up(school),
+        "call_script": outreach.call_script(school, openings),
+        "note": "Drafts only — review and send yourself; nothing is sent automatically."},
+        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/jobs")

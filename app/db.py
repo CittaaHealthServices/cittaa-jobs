@@ -88,6 +88,11 @@ schools = Table(
     Column("district", Text),
     Column("bucket", Integer),                              # round-robin bucket within the city (schools.run)
     Column("careers_read_at", DateTime(timezone=True)),     # last time its careers pages were read
+    # contact details for outreach (app/contacts.py); phone/email from the CBSE directory and the website
+    Column("phone", Text),                                  # JSON list of phone numbers, best first
+    Column("email", Text),                                  # JSON list of e-mail addresses, best first
+    Column("contact_source", Text),                         # where the contacts came from: cbse / website / both
+    Column("contact_read_at", DateTime(timezone=True)),     # last time contacts were gathered
 )
 
 school_posts = Table(

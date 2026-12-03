@@ -225,8 +225,30 @@ table.sch .nm{font-weight:600}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:var(--s3) var(--s4);border-top:1px solid var(--co-line-2);font-size:13px;color:var(--co-muted)}
 .pager .pg{display:flex;gap:6px;align-items:center}
 
+/* call sheet */
+.ct-contact{display:flex;flex-direction:column;gap:3px}
+.ct-contact a{color:var(--co-purple);text-decoration:none;font-weight:600;white-space:nowrap}
+.ct-contact a:hover{text-decoration:underline}
+.ct-roles{display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.rolechip{font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;background:var(--co-purple-soft);color:var(--co-purple-deep);white-space:nowrap}
+.csrc{font-size:11px;color:var(--co-faint);text-transform:uppercase;letter-spacing:.6px}
+.ct-note{font-size:13px;color:var(--co-muted);margin:0 0 var(--s3)}
+.ct-note b{color:var(--co-ink)}
+
+/* outreach dialog blocks */
+.oform{padding:var(--s5);max-height:calc(100vh - 48px);overflow:auto}
+.ohead{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s3)}
+.onote{font-size:13px;color:var(--co-amber);background:var(--co-amber-soft);border-radius:var(--r-sm);padding:8px 12px;margin:var(--s2) 0 var(--s4);display:flex;gap:8px;align-items:flex-start}
+.odraft{border:1px solid var(--co-line);border-radius:var(--r);margin-bottom:var(--s3);overflow:hidden}
+.odraft>.dh{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:10px var(--s4);background:#fbfaf8;border-bottom:1px solid var(--co-line-2)}
+.odraft>.dh h3{font-size:13.5px;font-weight:600;margin:0}
+.odraft .subj{font-size:13px;color:var(--co-muted);padding:8px var(--s4) 0}
+.odraft .subj b{color:var(--co-ink);font-weight:600}
+.odraft pre{margin:0;padding:10px var(--s4) var(--s4);white-space:pre-wrap;word-break:break-word;font:13.5px/1.5 Satoshi,Manrope,ui-sans-serif,system-ui,sans-serif;color:var(--co-ink)}
+
 /* dialog + toast */
 dialog{border:0;border-radius:var(--r-lg);padding:0;width:min(440px,calc(100vw - 32px));box-shadow:0 24px 64px -16px rgba(47,52,55,.35);color:var(--co-ink)}
+dialog#odlg{width:min(600px,calc(100vw - 32px))}
 dialog::backdrop{background:rgba(47,52,55,.38)}
 dialog form{padding:var(--s5)}
 dialog h2{font-size:18px;margin-bottom:var(--s1)}
@@ -308,6 +330,7 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
       <button data-view="leads" aria-current="page">Leads</button>
       <button data-view="mine">My pipeline <span class="cnt" id="mineCount" hidden></span></button>
       <button data-view="schools">Schools</button>
+      <button data-view="contacts">Call sheet</button>
     </nav>
     <div class="hright">
       <span class="health" id="health" title="Run health"><span class="hdot" id="hdot"></span><span class="lbl" id="hlbl">Loading…</span></span>
@@ -377,6 +400,19 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
     </div>
     <div class="panel tablewrap" id="dir"><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
   </section>
+
+  <section id="contactsSec" aria-label="Call sheet" hidden>
+    <div class="dirbar">
+      <label class="search"><span class="sr">Search schools</span>
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.8"/><path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input class="input" id="cq" type="search" placeholder="Search name, principal, district, phone, email" autocomplete="off"></label>
+      <select class="input" id="cCity" aria-label="City"></select>
+      <select class="input" id="cDistrict" aria-label="District"></select>
+      <select class="input" id="cHave" aria-label="Has contact"><option value="">Everyone</option><option value="phone">Has phone</option><option value="email">Has email</option><option value="any">Phone or email</option></select>
+      <a class="btn" id="ccsv" href="/api/contacts?csv=true"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>CSV</a>
+    </div>
+    <div class="panel tablewrap" id="contacts"><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
+  </section>
 </main>
 
 <dialog id="dlg" aria-labelledby="dlgTitle">
@@ -389,6 +425,16 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
     <textarea class="input" id="dlgNote" maxlength="500" placeholder="e.g. Spoke to the principal, follow up on Monday"></textarea>
     <div class="row"><button class="btn ghost" value="release" id="dlgRelease" type="submit">Release lead</button><span class="spacer"></span><button class="btn" value="cancel" type="submit" formnovalidate>Cancel</button><button class="btn primary" value="save" type="submit">Save</button></div>
   </form>
+</dialog>
+<dialog id="odlg" aria-labelledby="oTitle">
+  <div class="oform">
+    <div class="ohead">
+      <div><h2 id="oTitle">Outreach drafts</h2><p class="sub" id="oSub"></p></div>
+      <button class="btn ghost sm" id="oClose" type="button" aria-label="Close">Close</button>
+    </div>
+    <p class="onote" id="oNote"></p>
+    <div id="oBody"><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
+  </div>
 </dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>

@@ -528,6 +528,15 @@ def bucket_size() -> int:
         return 60
 
 
+def _contact_limit() -> int | None:
+    """How many school sites the contact step may read in one run (politeness/time). 0 = no cap."""
+    try:
+        n = int(os.environ.get("CONTACT_LIMIT", "120"))
+    except ValueError:
+        return 120
+    return None if n <= 0 else n
+
+
 def buckets_per_run() -> list[int]:
     """BUCKETS_PER_RUN, e.g. "4,5": run 1 takes 4 buckets, run 2 takes 5, run 3 takes 4 ..."""
     out = []
@@ -660,6 +669,18 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
     stats["discovery"]["websites"] = sum(1 for s in everyone if s.get("website"))
     stats["discovery"]["careers_pages"] = sum(1 for s in everyone if json.loads(s.get("careers_urls") or "[]"))
     stats["discovery"]["instagram"] = sum(1 for s in everyone if s.get("instagram"))
+
+    # 1b. contact details for the call sheet: phone + e-mail from each school's site (this run's buckets).
+    #     enrich() skips schools without a website or read in the last RECONTACT_DAYS, so it stays cheap.
+    if os.environ.get("CONTACTS", "on").lower() not in ("0", "off", "false"):
+        from . import contacts as _contacts
+        try:
+            stats["contacts"] = _contacts.enrich(city, schools, http, now, limit=_contact_limit())
+        except Exception as e:  # noqa: BLE001  (contacts are a bonus; the run goes on without them)
+            log.warning("contact step failed: %s", e)
+            stats["contacts"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+    stats["contacts_coverage"] = {"with_phone": sum(1 for s in everyone if s.get("phone")),
+                                  "with_email": sum(1 for s in everyone if s.get("email"))}
 
     posts: list[dict] = []
     # 2. careers pages: this run's buckets, plus the hot schools' known pages (cheap, and likely to post again)
