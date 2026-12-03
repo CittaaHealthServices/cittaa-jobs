@@ -1,0 +1,89 @@
+from fastapi.testclient import TestClient
+
+from app import db, web
+from app.instagram_posts import parse_post
+
+POSTER = """GMS GLOBAL MODEL SCHOOL
+WE ARE HIRING
+Kondapur, Hyderabad
+• Special Educator (Primary)
+• Speech & Language Therapist
+• PRT Maths
+• Counsellor
+CBSE | Apply: hr@gms.edu.in"""
+
+
+def test_poster_gives_one_posting_per_tracked_role():
+    got = parse_post("Apply now! #teacherjobs", POSTER, default_city="hyderabad")
+    assert [(p["role"], p["title"]) for p in got] == [("Special Educator", "Special Educator (Primary)"),
+                                                      ("Speech Therapist", "Speech & Language Therapist")]
+    assert got[0]["school"] == "GMS GLOBAL MODEL SCHOOL" and got[0]["city"] == "hyderabad"
+
+
+def test_city_comes_from_the_post_and_untracked_cities_are_skipped():
+    p = parse_post(None, "Delhi Public School\nPune\nVacancy: Occupational Therapist", default_city=None)
+    assert p and p[0]["city"] == "pune"
+    assert parse_post(None, "St. Mary's School\nNagpur\nVacancy: Occupational Therapist", default_city=None) == []
+
+
+def test_non_school_and_other_roles_are_skipped():
+    assert parse_post(None, "XYZ Clinic hiring Occupational Therapist, Hyderabad", default_city="hyderabad") == []
+    assert parse_post(None, "ABC International School\nHiring: TGT English, PGT Physics", default_city="hyderabad") == []
+    assert parse_post(None, "Little Stars Play School\nHiring Special Educator", default_city="hyderabad") == []
+
+
+def test_ingest_needs_the_key_and_saves(monkeypatch):
+    db.meta.drop_all(db.engine)
+    db.init()
+    monkeypatch.setenv("INGEST_KEY", "k" * 20)
+    item = {"shortcode": "DAbc123xyz", "handle": "teacher_jobs_hyderabad", "role": "Special Educator",
+            "title": "Special Educator (Primary)", "city": "hyderabad", "school": "GMS Global Model School",
+            "posted": "2026-12-01", "snippet": "Special Educator (Primary)"}
+    with TestClient(web.app) as c:
+        assert c.post("/api/ingest/instagram", json={"posts": [item]}).status_code == 403
+        h = {"X-Ingest-Key": "k" * 20}
+        r = c.post("/api/ingest/instagram", json={"posts": [item, {**item, "role": "Teacher"}]}, headers=h).json()
+        assert r == {"received": 2, "saved": 1, "new": 1, "skipped": 1}
+        assert c.post("/api/ingest/instagram", json={"posts": [item]}, headers=h).json()["new"] == 0  # no duplicate
+        posts = c.get("/api/schools").json()["posts"]
+    assert [(p["source"], p["school"], p["url"]) for p in posts] == [
+        ("instagram", "GMS Global Model School", "https://www.instagram.com/p/DAbc123xyz/")]
+
+
+def test_mac_script_reads_a_profile_once_and_skips_old_posts(monkeypatch, tmp_path):
+    import sys
+    from datetime import datetime, timedelta, timezone
+    sys.path.insert(0, "instagram")
+    import instaloader
+    import run_instagram as ri
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    class FakePost:
+        def __init__(self, code, days, caption):
+            self.shortcode, self.date_utc, self.caption = code, now - timedelta(days=days), caption
+            self.typename, self.url = "GraphImage", f"https://cdn/{code}.jpg"
+
+    posts = [FakePost("OLDPINNED01", 400, "old"), FakePost("NEWPOST001", 2, "Hiring #jobs"),
+             FakePost("OLDPOST001", 90, "too old")]
+
+    class FakeProfile:
+        def get_posts(self):
+            return iter(posts)
+
+    monkeypatch.setattr(instaloader.Profile, "from_username", staticmethod(lambda ctx, h: FakeProfile()))
+    monkeypatch.setattr(ri, "fetch", lambda s, url, dest: dest.write_text("x") or True)
+    monkeypatch.setattr(ri, "read_poster", lambda p: POSTER)
+    monkeypatch.setattr(ri.time, "sleep", lambda s: None)
+
+    class L:
+        class context:
+            _session = None
+
+    cache = {}
+    found, read = ri.read_profile(L, "teacher_jobs_hyderabad", "hyderabad", datetime.now(timezone.utc) - timedelta(days=30), cache)
+    assert read == 1 and list(cache) == ["NEWPOST001"]
+    assert {p["role"] for p in found} == {"Special Educator", "Speech Therapist"}
+    assert all(p["shortcode"] == "NEWPOST001" for p in found)
+    monkeypatch.setattr(ri, "read_poster", lambda p: (_ for _ in ()).throw(AssertionError("read twice")))
+    assert ri.read_profile(L, "teacher_jobs_hyderabad", "hyderabad", datetime.now(timezone.utc) - timedelta(days=30), cache)[1] == 0

@@ -1,0 +1,12 @@
+# Instagram profiles that post school job openings. city = the city the profile covers
+# (leave empty for all-India profiles: the city is then read from each post, and posts
+# outside the seven cities are skipped). Lines starting with # are ignored.
+handle,city
+teacher_jobs_hyderabad,hyderabad
+teachingvacancydelhincr,delhi
+schoolshiring,delhi
+hyderabadjobs,hyderabad
+eduvacancy,
+teachersrecruiter,
+teachersjob.ind,
+jobsyouprefer,

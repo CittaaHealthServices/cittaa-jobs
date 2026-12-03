@@ -67,3 +67,18 @@ pip install -r requirements.txt
 python -m app.collect          # uses a local SQLite file when DATABASE_URL is unset
 uvicorn app.web:app --reload
 ```
+
+## Instagram (runs on a Mac)
+
+Instagram blocks servers, so Instagram job-post profiles are read by a script on a Cittaa Mac, not on Railway.
+`instagram/run_instagram.py` uses Instaloader (free) to read recent posts from the profiles in
+`instagram/profiles.csv`, reads the job posters with Apple's built-in text recognition, keeps school
+vacancies for the five roles in the seven cities, and sends them to `/api/ingest/instagram`
+(needs the `INGEST_KEY` set on the web service).
+
+One-time setup on the Mac, from this repo folder:
+
+    bash instagram/setup_mac.sh <INGEST_KEY> [instagram-username]
+
+It schedules the script for 11:30 PM daily with launchd. The log is in `~/.schools_leads/run.log`.
+To add or remove a profile, edit `instagram/profiles.csv`.

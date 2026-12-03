@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import urllib.parse
@@ -42,7 +43,8 @@ for _noisy in ("JobSpy", "jobspy", "urllib3", "httpx"):
 app = FastAPI(title="Schools Leads", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 IS_HTTPS = os.environ.get("RAILWAY_ENVIRONMENT") is not None or os.environ.get("PUBLIC_URL", "").startswith("https")
-OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico"}
+OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico",
+              "/api/ingest/instagram"}  # the last checks its own key
 
 
 @app.middleware("http")
@@ -229,6 +231,54 @@ def trigger(key: str = Query(...), backfill: bool = False):
 
     threading.Thread(target=work, daemon=True).start()
     return {"started": True}
+
+
+@app.post("/api/ingest/instagram")
+async def ingest_instagram(request: Request):
+    """Postings found on Instagram by the script that runs on a Cittaa Mac (instagram/run_instagram.py).
+    Needs the INGEST_KEY header. Each item: shortcode, handle, role, title, city, and optionally school,
+    location, snippet, posted (YYYY-MM-DD)."""
+    expected = os.environ.get("INGEST_KEY", "")
+    key = request.headers.get("X-Ingest-Key", "")
+    if not expected or not secrets.compare_digest(key, expected):
+        raise HTTPException(status_code=403, detail="Wrong key")
+    body = await request.json()
+    items = body.get("posts") if isinstance(body, dict) else None
+    if not isinstance(items, list) or len(items) > 2000:
+        raise HTTPException(status_code=400, detail="Send {\"posts\": [...]}")
+    from .roles import ROLES
+    from .schools import _pid, save_posts
+    by_city: dict[str, list] = {}
+    skipped = 0
+    for it in items:
+        try:
+            code, handle = str(it["shortcode"]), str(it["handle"]).lstrip("@")
+            role, city, title = it["role"], it["city"], str(it["title"])[:140]
+        except (KeyError, TypeError):
+            skipped += 1
+            continue
+        if role not in ROLES or city not in CITIES or not re.fullmatch(r"[\w-]{5,40}", code) \
+                or not re.fullmatch(r"[\w.]{1,40}", handle):
+            skipped += 1
+            continue
+        posted = None
+        try:
+            posted = date.fromisoformat(it.get("posted") or "")
+        except ValueError:
+            pass
+        school = (it.get("school") or "").strip()[:120]
+        by_city.setdefault(city, []).append({
+            "id": _pid("instagram", code, role), "school_name": school or f"School (via @{handle})", "role": role,
+            "title": title, "snippet": (it.get("snippet") or None) and str(it["snippet"])[:300],
+            "url": f"https://www.instagram.com/p/{code}/", "source": "instagram", "site": "instagram",
+            "location": (it.get("location") or None) and str(it["location"])[:120], "date_posted": posted})
+    now = datetime.now(UTC)
+    new = 0
+    with db.engine.begin() as conn:
+        for city, posts in by_city.items():
+            new += save_posts(conn, city, posts, None, now)
+    _cache["schools"] = None
+    return {"received": len(items), "saved": sum(map(len, by_city.values())), "new": new, "skipped": skipped}
 
 
 @app.get("/")
