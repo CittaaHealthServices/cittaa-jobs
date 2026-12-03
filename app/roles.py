@@ -329,5 +329,25 @@ def looks_like_school(company: str | None) -> bool:
     return bool(_SCHOOL_RX.search(company)) and not _NOT_SCHOOL_RX.search(company)
 
 
+_UNIV_RX = re.compile(
+    r"\b(?:universit(?:y|ies)|vishwavidyalaya|vishwa\s+vidyalaya|mahavidyalaya|vidyapeeth|"
+    r"deemed\s+(?:to\s+be\s+)?university|college|institute\s+of\s+(?:technology|management|science|"
+    r"engineering|medical\s+sciences)|iit\b|iim\b|nit\b|iiit\b|"
+    r"school\s+of\s+(?:business|management|law|engineering|medicine|design|architecture)|"
+    r"polytechnic|b-?school|business\s+school|law\s+school|medical\s+college|engineering\s+college|"
+    r"dental\s+college|nursing\s+college|pharmacy\s+college)\b", re.I)
+# not a university/college: coaching, edtech, recruiters, and plain K-12 schools
+_NOT_UNIV_RX = re.compile(
+    r"\b(?:coaching|tutorial|tuition|edtech|byju|vedantu|unacademy|recruit\w*|staffing|placement|manpower|"
+    r"hr\s+(?:services|solutions)|consultan(?:cy|cies|ts)|pre-?school|play\s*school|playgroup|daycare|"
+    r"high\s+school|public\s+school|world\s+school|international\s+school)\b", re.I)
+
+
+def looks_like_university(company: str | None) -> bool:
+    if not company:
+        return False
+    return bool(_UNIV_RX.search(company)) and not _NOT_UNIV_RX.search(company)
+
+
 def in_city(city_key: str, city: str | None) -> bool:
     return bool(city) and city in CITIES[city_key]["places"]

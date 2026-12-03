@@ -33,7 +33,7 @@ from sqlalchemy import select
 from . import db
 from .collect import _with_retries, jobspy_fetch, normalise
 from .roles import (CITIES, HIRING_RX, ROLES, canonical_url, classify, fingerprint, in_city, looks_like_school,
-                    roles_in_text, school_key, vacancy_roles)
+                    looks_like_university, roles_in_text, school_key, vacancy_roles)
 
 log = logging.getLogger("schools")
 UTC = timezone.utc
@@ -437,21 +437,26 @@ def read_boards(city: str, fetch: Callable, pause: Callable, listed: dict[str, d
                         k = school_key(rec["company"] or "")
                         sch = next((s for key, s in listed.items() if key and len(key) > 8 and (key in k or k in key)), None)
                     recruiter = False
+                    is_university = False
                     if not sch and not looks_like_school(rec["company"]):
-                        # a placement consultancy hiring for a school is still a lead
-                        sch, recruiter = recruiter_for_school(rec, raw, listed)
-                        if not recruiter:
-                            continue
+                        if looks_like_university(rec["company"]):
+                            is_university = True   # a university/college employer not yet on our list
+                        else:
+                            # a placement consultancy hiring for a school is still a lead
+                            sch, recruiter = recruiter_for_school(rec, raw, listed)
+                            if not recruiter:
+                                continue
                     if recruiter:
                         name = sch["name"] if sch else f'{rec["company"] or "Recruiter"} (for a school)'
                         st["recruiter"] = st.get("recruiter", 0) + 1
                     else:
                         name = sch["name"] if sch else rec["company"]
+                    segment = (sch.get("segment") if sch else None) or ("university" if is_university else "school")
                     out.append({"role": rec["role"], "title": rec["title"], "snippet": None, "url": rec["url"],
                                 "id": _pid("board", fingerprint(rec["title"], rec["company"], rec["city"])),
                                 "source": "job_board", "site": site, "date_posted": rec["date_posted"],
                                 "school_id": sch["id"] if sch else None, "school_name": name,
-                                "recruiter": recruiter,
+                                "recruiter": recruiter, "segment": segment,
                                 "location": ", ".join(x for x in (rec["city"], rec["state"]) if x)})
                     st["kept"] += 1
                 pause(random.uniform(30, 50) if site == "linkedin" else random.uniform(4, 9))
@@ -507,7 +512,8 @@ def save_posts(conn, city: str, posts: list[dict], run_id: int, now: datetime) -
         row = conn.execute(select(P).where(P.c.id == p["id"])).mappings().first()
         if row is None:
             conn.execute(P.insert().values(
-                id=p["id"], city=city, school_id=p.get("school_id"), school_name=p["school_name"], role=p["role"],
+                id=p["id"], city=city, segment=p.get("segment") or "school", school_id=p.get("school_id"),
+                school_name=p["school_name"], role=p["role"],
                 title=p["title"], snippet=p.get("snippet"), url=p["url"], source=p["source"],
                 sources=json.dumps([_source(p)]), location=p.get("location"),
                 date_posted=p.get("date_posted"), first_seen=now, last_seen=now, first_run_id=run_id))
@@ -623,7 +629,14 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         run_id = conn.execute(R.insert().values(city=city, started_at=now, status="running", first=first)).inserted_primary_key[0]
 
     sync_list(city)
-    stats = {"discovery": {"checked": 0, "websites": 0, "careers_pages": 0, "instagram": 0},
+    from . import institutions
+    try:
+        stats_uni = institutions.sync_list(city)
+    except Exception as e:  # noqa: BLE001  (universities are a bonus; the run goes on without them)
+        log.warning("university list sync failed: %s", e)
+        stats_uni = {"error": f"{type(e).__name__}: {str(e)[:150]}"}
+    stats = {"universities": stats_uni,
+             "discovery": {"checked": 0, "websites": 0, "careers_pages": 0, "instagram": 0},
              "careers": {"schools": 0, "kept": 0, "errors": 0},
              "instagram": {"schools": 0, "kept": 0, "blocked": None}}
     if cbse_refresh is None:
@@ -733,6 +746,14 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         stats["instagram"]["kept"] += len(found)
         pause(random.uniform(3, 7))
 
+    # tag every post school vs university: from its school's segment, else from the employer name
+    seg_by_id = {s["id"]: (s.get("segment") or "school") for s in everyone}
+    for p in posts:
+        if p.get("school_id") in seg_by_id:
+            p["segment"] = seg_by_id[p["school_id"]]
+        elif not p.get("segment"):
+            p["segment"] = "university" if looks_like_university(p.get("school_name")) else "school"
+
     # posts several listed schools share (one website, two entries on the list) are kept once
     merged: dict[str, dict] = {}
     for p in posts:
@@ -767,6 +788,7 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
             # saved before the school filter got stricter; postings matched to a listed school always stay,
             # and so do recruiters' postings for a school
             if row.school_id is None and not looks_like_school(row.school_name or "") \
+                    and not looks_like_university(row.school_name or "") \
                     and '"recruiter": true' not in (row.sources or ""):
                 conn.execute(P.delete().where(P.c.id == row.id))
         new = save_posts(conn, city, posts, run_id, finished)

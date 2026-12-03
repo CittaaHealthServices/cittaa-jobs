@@ -1,8 +1,8 @@
 # Schools Leads (Cittaa)
 
 Daily list of openings for psychologists, special educators, occupational therapists,
-speech therapists and behaviour therapists **at schools** in Mumbai, Delhi NCR, Bengaluru,
-Hyderabad, Chennai, Pune and Ahmedabad.
+speech therapists and behaviour therapists **at schools, universities and colleges** in Mumbai, Delhi NCR,
+Bengaluru, Hyderabad, Chennai, Pune and Ahmedabad.
 
 ## School runners (one per city)
 
@@ -25,6 +25,18 @@ Every night it is three agents in a row:
 Web searches (finding a school's website or Instagram) use Bing, which answers from Railway, and fall back
 to DuckDuckGo; an engine that fails three times in a row is skipped for the rest of the run. CBSE schools
 whose directory entry has a website get no web searches at all.
+
+### Universities and colleges
+
+Universities and colleges are the same pipeline as schools, not a separate one. They live in the `schools`
+table tagged `segment="university"`, seeded from `data/universities.csv` (`city,name,area,type,website`, where
+`type` is `University` or `College`), and the nightly city runner crawls them with the same three agents and the
+contact scraper, in the same round-robin. `app/institutions.sync_list(city)` runs at the start of each city run
+to add new institutions, refresh changed details and deactivate removed ones (touching only `segment="university"`
+rows). There is no public directory import for them yet, so the list grows from that file; the job-board agent still
+surfaces any university/college employer in a city (via `app.roles.looks_like_university`), even one not on the list,
+and tags its postings `segment="university"`. The app shows them under a **Schools / Universities** toggle that runs
+across the leads, directory and call-sheet views. By hand: `python -m app.institutions --city hyderabad` (or `--all`).
 
 ### CBSE directory import
 
@@ -141,15 +153,18 @@ Emails go through [Resend](https://resend.com) (set `RESEND_API`).
   Instagram), the round-robin cursor (`rr`: buckets done of n in the current cycle) and the latest run per city.
   The page groups leads into New today / This week / Earlier, shows hours since first seen, and filters by
   region, district, role, source (careers page, Instagram, job board, via recruiter) and claim status.
-- **School directory** (`GET /api/schools/directory?city=&district=&type=&q=&page=`): 100 schools a page,
-  searched on the server (name, area, district, CBSE number, website, address), schools with openings in the
-  last 30 days first; `districts` lists the chosen city's districts; `csv=true` downloads every match.
+- **School directory** (`GET /api/schools/directory?city=&district=&type=&q=&page=&segment=`): 100 institutions a
+  page, searched on the server (name, area, district, CBSE number, website, address), those with openings in the
+  last 30 days first; `districts` lists the chosen city's districts; `csv=true` downloads every match. `segment`
+  is `school` (default; `type` filters K-12/International/Special/CBSE) or `university` (`type` filters
+  University/College). `GET /api/schools` returns both a per-city `school` count block and a `uni` block.
 - **Claims** (`GET /api/claims`, `POST /api/claims {post_id, status?, note?, release?}`): the signed-in team member
   claims a lead so nobody else contacts the same school; status is new, contacted, meeting, won or lost. Only
   the person who claimed a lead can change or release it (others get 409 with the owner). Kept in `lead_claims`.
-- **Call sheet** (`GET /api/contacts?city=&district=&have=&q=&page=`): each active school with its phone, e-mail,
-  principal and current openings. Schools with openings and a phone come first; `have`=phone|email|any limits it
-  to reachable schools; `districts` lists the city's districts; `csv=true` downloads the whole filtered sheet.
+- **Call sheet** (`GET /api/contacts?city=&district=&have=&q=&page=&segment=`): each active institution with its
+  phone, e-mail, principal and current openings. Those with openings and a phone come first; `have`=phone|email|any
+  limits it to reachable ones; `segment`=school (default) or university; `districts` lists the city's districts;
+  `csv=true` downloads the whole filtered sheet.
 - **Outreach drafts** (`GET /api/outreach?school_id=` or `?post_id=`): an intro e-mail, a follow-up and a phone
   call script for one school, personalised with its name, principal and open roles. **Drafts only — nothing is
   sent.** The team reviews and sends them. Rendering lives in `app/outreach.py`.

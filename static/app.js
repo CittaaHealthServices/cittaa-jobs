@@ -29,10 +29,16 @@ const ICON={
 
 let D=null,POSTS=[],CITY={},CLAIMS=new Map(),ME=null,MYNAME="";
 const PREF_KEY="sl_prefs_v2";
-const S={view:"leads",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,school:"",schoolName:"",limit:PAGE};
+const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,school:"",schoolName:"",limit:PAGE};
 try{Object.assign(S,JSON.parse(localStorage.getItem(PREF_KEY)||"{}"))}catch(e){}
 S.q="";S.school="";S.schoolName="";S.limit=PAGE;
-const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed}))}catch(e){}};
+if(S.segment!=="university")S.segment="school";
+const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,segment:S.segment,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed}))}catch(e){}};
+const SEG_L=()=>S.segment==="university"?"universities":"schools";
+const segWord=n=>S.segment==="university"?(n===1?"institution":"institutions"):(n===1?"school":"schools");
+const segc=c=>S.segment==="university"?(c.uni||{total:0,checked:0,read:0,websites:0,careers:0,instagram:0,cbse:0}):c;
+const SCHOOL_DTYPES=[["","Every type"],["K-12","K-12"],["International","International"],["Special","Special"],["CBSE","CBSE affiliated"]];
+const UNI_DTYPES=[["","Every type"],["University","University"],["College","College"]];
 
 // Any API call that comes back 401 means the sign-in has ended: go to the sign-in page and come back here after.
 const toLogin=()=>{location.replace("/login?next="+encodeURIComponent(location.pathname+location.search+location.hash))};
@@ -115,7 +121,7 @@ function renderHealth(){
 }
 
 // ---------- overview ----------
-function scoped(){return POSTS.filter(p=>!S.city||p.city===S.city)}
+function scoped(){return POSTS.filter(p=>(!S.city||p.city===S.city)&&(p.segment||"school")===S.segment)}
 function renderKpis(){
   const el=$("kpis");
   if(S.view==="mine"){
@@ -127,16 +133,16 @@ function renderKpis(){
   const P=scoped(),cs=D.cities.filter(c=>!S.city||c.key===S.city);
   const today=P.filter(p=>p.isToday),week=P.filter(p=>p.days<7);
   const open=P.filter(p=>p.days<30&&p.still!==false),openU=open.filter(p=>!claimOf(p));
-  const tot=cs.reduce((a,c)=>a+c.total,0),chk=cs.reduce((a,c)=>a+c.checked,0);
+  const tot=cs.reduce((a,c)=>a+segc(c).total,0),chk=cs.reduce((a,c)=>a+segc(c).checked,0);
   const rr=cs.filter(c=>c.rr),bd=rr.reduce((a,c)=>a+c.rr.done,0),bn=rr.reduce((a,c)=>a+c.rr.n,0);
   const pct=(a,b)=>b?Math.round(100*a/b):0;
   const schoolsWeek=new Set(week.map(p=>p.school_id||p.school)).size;
   const mine=POSTS.filter(p=>isMine(claimOf(p))&&!["won","lost"].includes(claimOf(p).status)).length;
   el.innerHTML=`
     <button class="kpi accent" data-kwin="today" aria-pressed="${S.win==="today"&&!S.unclaimed}"><span class="l">New today</span><span class="v num">${today.length}</span><span class="d">${today.filter(p=>!claimOf(p)).length} not yet claimed</span></button>
-    <button class="kpi" data-kwin="7" aria-pressed="${S.win==="7"&&!S.unclaimed}"><span class="l">This week</span><span class="v num">${week.length}</span><span class="d">at ${schoolsWeek} school${schoolsWeek===1?"":"s"}</span></button>
+    <button class="kpi" data-kwin="7" aria-pressed="${S.win==="7"&&!S.unclaimed}"><span class="l">This week</span><span class="v num">${week.length}</span><span class="d">at ${schoolsWeek} ${segWord(schoolsWeek)}</span></button>
     <button class="kpi" data-kunclaimed="1" aria-pressed="${S.unclaimed}"><span class="l">Open &amp; unclaimed</span><span class="v num">${openU.length}</span><span class="d">of ${open.length} open · <b>${mine}</b> in your pipeline</span></button>
-    <div class="kpi static"><span class="l">Schools covered</span><span class="v num">${nf(chk)}<small>/ ${nf(tot)}</small></span><div class="meter" role="img" aria-label="${pct(chk,tot)} percent of schools checked"><i style="width:${pct(chk,tot)}%"></i></div><span class="d">${pct(chk,tot)}% checked at least once</span></div>
+    <div class="kpi static"><span class="l">${S.segment==="university"?"Universities covered":"Schools covered"}</span><span class="v num">${nf(chk)}<small>/ ${nf(tot)}</small></span><div class="meter" role="img" aria-label="${pct(chk,tot)} percent checked"><i style="width:${pct(chk,tot)}%"></i></div><span class="d">${pct(chk,tot)}% checked at least once</span></div>
     <div class="kpi static wide"><span class="l">Cycle progress</span><span class="v num">${bn?pct(bd,bn):0}<small>%</small></span><div class="meter" role="img" aria-label="${pct(bd,bn)} percent of this cycle done"><i style="width:${pct(bd,bn)}%"></i></div><span class="d">${bn?`${bd} of ${bn} buckets in the current cycle`:"Starts with the first run"}</span></div>`;
 }
 function renderCities(){
@@ -147,20 +153,20 @@ function renderCities(){
       :`<span class="track cont"><i style="width:${pc}%"></i></span>`):`<span class="track cont"></span>`;
     const label=r?`${c.name}: ${r.done} of ${r.n} buckets done in cycle ${r.cycle}`:`${c.name}: not started`;
     return `<button class="crow" data-city="${esc(c.key)}" aria-pressed="${S.city===c.key}" aria-label="${esc(label)}. ${esc(h.label)}. Show ${esc(c.name)} leads">
-      <span class="cn">${esc(c.name)}<small>${nf(c.total)} schools</small></span>
+      <span class="cn">${esc(c.name)}<small>${nf(segc(c).total)} ${SEG_L()}</small></span>
       <span class="bar barcol">${track}<span class="pc num">${r?pc+"%":"–"}</span></span>
-      <span class="m cov">${r?`<b>${r.done}/${r.n}</b> buckets · cycle ${r.cycle}`:"No cycle yet"}<br>${nf(c.checked)} of ${nf(c.total)} checked</span>
+      <span class="m cov">${r?`<b>${r.done}/${r.n}</b> buckets · cycle ${r.cycle}`:"No cycle yet"}<br>${nf(segc(c).checked)} of ${nf(segc(c).total)} checked</span>
       <span class="m runcol">${L&&L.finished_at?`<b>${esc(ago(L.finished_at))}</b><br>${esc(fmtWhen(L.finished_at))}`:"–"}</span>
       <span class="st ${h.cls}">${esc(h.label)}</span></button>`}).join("");
   $("cities").innerHTML=`<div class="crow head" aria-hidden="true"><span>Region</span><span>Cycle coverage</span><span>Progress</span><span class="runcol">Last run</span><span>Health</span></div>`+rows;
-  const n=D.cities.reduce((a,c)=>a+c.total,0);
-  $("covSub").textContent=`${nf(n)} schools across ${D.cities.length} regions, read in round-robin buckets every night`;
+  const n=D.cities.reduce((a,c)=>a+segc(c).total,0);
+  $("covSub").textContent=`${nf(n)} ${SEG_L()} across ${D.cities.length} regions, read in round-robin buckets every night`;
 }
 
 // ---------- filters ----------
 function opt(v,l,cur){return `<option value="${esc(v)}" ${v===cur?"selected":""}>${esc(l)}</option>`}
 function fillSelects(){
-  const P=POSTS;
+  const P=POSTS.filter(p=>(p.segment||"school")===S.segment);
   $("fCity").innerHTML=opt("","All regions",S.city)+D.cities.map(c=>opt(c.key,`${c.name} (${P.filter(p=>p.city===c.key).length})`,S.city)).join("");
   const ds={};P.filter(p=>(!S.city||p.city===S.city)&&p.dkey).forEach(p=>ds[p.dkey]=(ds[p.dkey]||0)+1);
   if(S.district&&!ds[S.district])S.district="";
@@ -169,10 +175,16 @@ function fillSelects(){
   $("fSrc").innerHTML=opt("","All sources",S.src)+Object.entries(SRC).map(([k,l])=>opt(k,l,S.src)).join("");
   $("fStatus").innerHTML=opt("","Any owner",S.status)+opt("mine","Claimed by me",S.status)+opt("claimed","Claimed by anyone",S.status)+STATUSES.map(s=>opt(s,"Status: "+STATUS_L[s],S.status)).join("");
   $("unclaimed").checked=!!S.unclaimed;
-  $("dCity").innerHTML=opt("","All regions",DS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(c.total)})`,DS.city)).join("");
-  $("cCity").innerHTML=opt("","All regions",CS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(c.total)})`,CS.city)).join("");
+  $("dCity").innerHTML=opt("","All regions",DS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(segc(c).total)})`,DS.city)).join("");
+  $("cCity").innerHTML=opt("","All regions",CS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(segc(c).total)})`,CS.city)).join("");
+  fillDType();
+}
+function fillDType(){
+  const L=S.segment==="university"?UNI_DTYPES:SCHOOL_DTYPES;
+  $("dType").innerHTML=L.map(([v,l])=>opt(v,l,DS.type)).join("");
 }
 function match(p,ignore){
+  if(S.view!=="mine"&&(p.segment||"school")!==S.segment)return false;
   if(S.school&&p.school_id!==S.school)return false;
   if(S.city&&p.city!==S.city)return false;
   if(S.district&&p.dkey!==S.district)return false;
@@ -255,7 +267,7 @@ function renderList(){
   $("c30").textContent=w.filter(p=>p.days<30).length;$("cAll").textContent=w.length;
   document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.win===S.win)));
   const schools=new Set(rows.map(p=>p.school_id||p.school)).size;
-  $("result").textContent=rows.length?`${nf(rows.length)} lead${rows.length===1?"":"s"} at ${nf(schools)} school${schools===1?"":"s"}`:"";
+  $("result").textContent=rows.length?`${nf(rows.length)} lead${rows.length===1?"":"s"} at ${nf(schools)} ${segWord(schools)}`:"";
   $("schoolChip").innerHTML=S.school?`<span class="fchip">${esc(S.schoolName||"One school")}<button type="button" data-clearschool aria-label="Show every school">${ICON.x}</button></span>`:"";
   if(!rows.length){$("list").innerHTML=emptyState();$("moreBtn").hidden=true;return}
   const counts={};rows.forEach(p=>{const g=groupOf(p);counts[g]=(counts[g]||0)+1});
@@ -265,24 +277,26 @@ function renderList(){
   $("moreBtn").hidden=rows.length<=S.limit;$("moreBtn").textContent=`Show more leads (${nf(rows.length-S.limit)} left)`;
 }
 function renderHead(){
-  const c=S.city?CITY[S.city]:"";
+  const c=S.city?CITY[S.city]:"",uni=S.segment==="university";
   const mine=POSTS.filter(p=>{const x=claimOf(p);return isMine(x)&&!["won","lost"].includes(x.status)}).length;
   $("mineCount").textContent=mine;$("mineCount").hidden=!mine;
   document.querySelectorAll(".views button").forEach(b=>{if(b.dataset.view===S.view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
   if(S.view==="mine"){$("eyebrow").textContent="My pipeline";$("h1").textContent=MYNAME?`${MYNAME.split(" ")[0]}'s leads`:"My leads";
     $("lede").textContent="Leads you've claimed, by status. Keep the status current so nobody else on the team calls the same school.";}
-  else if(S.view==="schools"){$("eyebrow").textContent="Directory";$("h1").textContent="Schools we track";
-    $("lede").textContent="Every school in the round-robin, from our list and the CBSE affiliated-schools directory. Schools with recent openings come first.";}
+  else if(S.view==="schools"){$("eyebrow").textContent="Directory";$("h1").textContent=uni?"Universities we track":"Schools we track";
+    $("lede").textContent=uni?"Every university and college in the round-robin, from our curated list. Those with recent openings come first.":"Every school in the round-robin, from our list and the CBSE affiliated-schools directory. Schools with recent openings come first.";}
   else if(S.view==="contacts"){$("eyebrow").textContent="Call sheet";$("h1").textContent="Contacts & call list";
-    $("lede").textContent="Phone and email for each school, with its current openings, gathered from the CBSE directory and the school's website. Schools with openings and a phone come first. Draft outreach from any row — nothing is sent until you send it.";}
-  else{$("eyebrow").textContent=c?`Lead desk · ${c}`:"Lead desk";$("h1").textContent=c?`School hiring leads in ${c}`:"School hiring leads";
-    $("lede").textContent="Schools hiring psychologists, special educators, occupational, speech and behaviour therapists, found on careers pages, Instagram and job boards. Newest first.";}
+    $("lede").textContent=uni?"Phone and email for each university and college, with its current openings, gathered from the institution's website. Those with openings and a phone come first. Draft outreach from any row — nothing is sent until you send it.":"Phone and email for each school, with its current openings, gathered from the CBSE directory and the school's website. Schools with openings and a phone come first. Draft outreach from any row — nothing is sent until you send it.";}
+  else{$("eyebrow").textContent=c?`Lead desk · ${c}`:"Lead desk";$("h1").textContent=uni?(c?`University hiring leads in ${c}`:"University hiring leads"):(c?`School hiring leads in ${c}`:"School hiring leads");
+    $("lede").textContent=uni?"Universities and colleges hiring psychologists, special educators, occupational, speech and behaviour therapists, found on their websites, Instagram and job boards. Newest first.":"Schools hiring psychologists, special educators, occupational, speech and behaviour therapists, found on careers pages, Instagram and job boards. Newest first.";}
 }
 function render(){
   if(!D)return;
   const v=S.view,desk=v==="leads"||v==="mine";
   $("leads").hidden=!desk;$("dirSec").hidden=v!=="schools";$("contactsSec").hidden=v!=="contacts";
   $("overviewSec").hidden=false;
+  $("segTabs").hidden=v==="mine";
+  if(v!=="mine")document.querySelectorAll("#segTabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.seg===S.segment)));
   $("kpis").hidden=!desk;document.querySelector(".overview").hidden=v!=="leads";
   $("tabs").hidden=v==="mine";$("unclaimed").closest(".toggle").hidden=v==="mine";
   renderHead();
@@ -291,6 +305,12 @@ function render(){
   renderHealth();renderKpis();if(v==="leads")renderCities();renderList();
 }
 function setView(v){S.view=v;S.limit=PAGE;if(v!=="leads")S.status=S.status==="mine"?"":S.status;savePrefs();fillSelects();render();window.scrollTo({top:0})}
+function setSegment(seg){
+  if(S.segment===seg)return;
+  S.segment=seg;S.district="";S.school="";S.schoolName="";S.limit=PAGE;
+  DS.district="";DS.type="";DS.page=1;CS.district="";CS.page=1;
+  savePrefs();fillSelects();render();window.scrollTo({top:0});
+}
 
 // ---------- claims ----------
 async function postClaim(body){
@@ -320,7 +340,7 @@ async function copyText(t){
 
 // ---------- directory (server-paged) ----------
 const DS={city:"",district:"",type:"",q:"",page:1};let dirSeq=0,dirT=0;
-function dirParams(extra){const u=new URLSearchParams();for(const k of ["city","district","type","q"])if(DS[k])u.set(k,DS[k]);
+function dirParams(extra){const u=new URLSearchParams();u.set("segment",S.segment);for(const k of ["city","district","type","q"])if(DS[k])u.set(k,DS[k]);
   Object.entries(extra||{}).forEach(([k,v])=>u.set(k,v));return u.toString()}
 async function loadDir(){
   const seq=++dirSeq;
@@ -355,7 +375,7 @@ function renderDir(j){
 
 // ---------- call sheet (server-paged) ----------
 const CS={city:"",district:"",have:"",q:"",page:1};let conSeq=0,conT=0;
-function conParams(extra){const u=new URLSearchParams();for(const k of ["city","district","have","q"])if(CS[k])u.set(k,CS[k]);
+function conParams(extra){const u=new URLSearchParams();u.set("segment",S.segment);for(const k of ["city","district","have","q"])if(CS[k])u.set(k,CS[k]);
   Object.entries(extra||{}).forEach(([k,v])=>u.set(k,v));return u.toString()}
 async function loadContacts(){
   const seq=++conSeq;
@@ -417,9 +437,10 @@ $("odlg").addEventListener("click",e=>{if(e.target===$("odlg"))$("odlg").close()
 
 // ---------- events ----------
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-view],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool]");if(!t)return;
+  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool]");if(!t)return;
   const d=t.dataset;
   if(d.view){setView(d.view);return}
+  if(d.seg){setSegment(d.seg);return}
   if(d.claim){t.disabled=true;if(await postClaim({post_id:d.claim}))toast("Claimed. The team will see it's yours.");t.disabled=false;return}
   if(d.edit){openDialog(d.edit);return}
   if(d.copy){const p=POSTS.find(x=>x.id===d.copy);if(p&&await copyText(summary(p)))toast("Summary copied for WhatsApp or email");else toast("Couldn't copy");return}
