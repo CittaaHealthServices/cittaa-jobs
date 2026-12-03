@@ -16,6 +16,7 @@
   --co-bg:#f6f3ef;--co-card:#fff;--co-ink:#34393d;--co-muted:#6a7075;--co-line:#e3dcd3;--co-beige:#ebe6e0;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--co-bg);color:var(--co-ink);font:15px/1.45 Satoshi,Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 button,input,select{font:inherit;color:inherit}
@@ -27,10 +28,14 @@ header{position:sticky;top:0;z-index:5;background:#fff;box-shadow:inset 0 3px 0 
 .brand .sep{width:1px;height:22px;background:var(--co-line)}
 .brand .app{font-size:14px;font-weight:500;letter-spacing:3.92px;text-transform:uppercase}
 .hdr-right{display:flex;align-items:center;gap:18px;font-size:14px;color:var(--co-muted)}
-#who{display:flex;align-items:center;gap:14px;border-left:1px solid var(--co-line);padding-left:18px}
-#who .nm{color:var(--co-ink)}
-#who a{color:var(--co-ink);text-decoration:none}
-#who a:hover{color:var(--co-purple)}
+#who{display:flex;align-items:center;gap:10px;border-left:1px solid var(--co-line);padding-left:18px;min-width:0}
+#who[hidden]{display:none}
+#who .av{width:28px;height:28px;border-radius:50%;background:var(--co-purple-soft);color:var(--co-purple-deep);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex:none}
+#who .nm{color:var(--co-ink);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#who .out{color:var(--co-ink);text-decoration:none;border:1px solid var(--co-line);border-radius:8px;padding:5px 10px;font-size:13.5px;white-space:nowrap;margin-left:4px}
+#who .out:hover{color:var(--co-purple);border-color:var(--co-purple-2)}
+#who .out:focus-visible,.btn:focus-visible,.star:focus-visible,.nav button:focus-visible,.seg button:focus-visible,.tabs button:focus-visible{outline:2px solid var(--co-purple-2);outline-offset:2px}
+.hdr-right>span:first-child{white-space:nowrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--co-teal);margin-right:6px;vertical-align:1px}
 /* layout */
 .wrap{display:grid;grid-template-columns:250px 1fr;gap:30px;padding:28px 32px 60px 24px;max-width:1480px;margin:0 auto}
@@ -114,7 +119,10 @@ select.input{width:auto;min-width:180px;padding-right:30px;cursor:pointer}
 .tabs{gap:18px;overflow-x:auto}.tabs button{flex:none}
 .card{grid-template-columns:minmax(0,1fr);padding:14px}.side{align-items:flex-start;text-align:left;flex-direction:row;flex-wrap:wrap;align-items:center}
 .acts{width:100%}.acts .btn{flex:1;justify-content:center}select.input{flex:1 1 160px}
-header{padding:0 16px}.hdr-right .lbl,#who .nm{display:none}#who{padding-left:12px}}
+header{padding:0 16px;gap:12px}.hdr-right{gap:12px;min-width:0}.hdr-right .lbl,#who .nm{display:none}#who{padding-left:12px;gap:8px}#who .out{margin-left:0}}
+@media (max-width:560px){.logo{font-size:22px}.brand{gap:10px}.brand .app{font-size:11.5px;letter-spacing:2.4px}
+.hdr-right:has(#who:not([hidden]))>span:first-child{display:none}.hdr-right:has(#who:not([hidden])) #who{border-left:0;padding-left:0}#who .av{width:26px;height:26px}}
+@media (max-width:360px){.brand .sep,.brand .app{display:none}}
 .seg.three{grid-template-columns:1fr 1fr 1fr}
 .snip{color:var(--co-muted);font-size:14px;margin-top:6px;max-width:820px}
 .srcchip{font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--co-beige)}
@@ -130,11 +138,11 @@ table.sch .muted{color:var(--co-muted);font-size:12.5px}
 <body>
 <header>
   <div class="brand"><span class="logo">Cittaa</span><span class="sep"></span><span class="app">Schools Leads</span></div>
-  <div class="hdr-right"><span><span class="dot"></span><span class="lbl">Last updated </span><b id="lastRun" style="color:var(--co-ink);font-weight:500">…</b></span><span id="who" hidden></span></div>
+  <div class="hdr-right"><span><span class="dot"></span><span class="lbl">Last updated </span><b id="lastRun" style="color:var(--co-ink);font-weight:500">…</b></span><span id="who" role="group" hidden></span></div>
 </header>
 <div class="wrap">
   <aside>
-    <input class="input" id="q" placeholder="Search role, school, area" autocomplete="off">
+    <input class="input" id="q" type="search" placeholder="Search role, school, area" aria-label="Search postings by role, school or area" autocomplete="off">
     <div class="seg three"><button class="on" data-view="list">Postings</button><button data-view="schools">Schools</button><button data-view="saved">Saved <span id="savedCount"></span></button></div>
     <div class="sec">Cities</div>
     <div class="nav" id="cityNav"></div>
@@ -161,8 +169,8 @@ table.sch .muted{color:var(--co-muted);font-size:12.5px}
       <button data-win="all">All<span class="cnt" id="call"></span></button>
     </div>
     <div class="filters">
-      <select class="input" id="school"><option value="">Every school</option></select>
-      <select class="input" id="stype"><option value="">Every school type</option><option>K-12</option><option>International</option><option>Special</option></select>
+      <select class="input" id="school" aria-label="School"><option value="">Every school</option></select>
+      <select class="input" id="stype" aria-label="School type"><option value="">Every school type</option><option>K-12</option><option>International</option><option>Special</option></select>
       <span class="spacer"></span>
       <button class="btn" id="csv">Download CSV</button>
     </div>

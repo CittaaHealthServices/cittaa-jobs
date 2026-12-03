@@ -4,58 +4,119 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Sign in · Schools Leads</title>
+<meta name="description" content="Sign in to Cittaa Schools Leads.">
+<title>Sign in · Cittaa Schools Leads</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Manrope:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
 <style>
-:root{--co-purple:#5d468e;--co-purple-deep:#4a3772;--co-purple-soft:#efebf7;--co-bg:#f6f3ef;--co-ink:#34393d;--co-muted:#6a7075;--co-line:#e3dcd3;--co-salmon-soft:#fde9e2}
+:root{--co-purple:#5d468e;--co-purple-deep:#4a3772;--co-purple-2:#9c8ac8;--co-purple-soft:#efebf7;--co-bg:#f6f3ef;--co-ink:#34393d;
+  --co-muted:#62686d;--co-line:#e3dcd3;--co-salmon-soft:#fde9e2;--co-err:#93412c}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
+html,body{margin:0;min-height:100%}
+html{background:var(--co-bg)}
 body{background:var(--co-bg);color:var(--co-ink);font:15px/1.5 Satoshi,Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
-  display:flex;flex-direction:column;box-shadow:inset 0 3px 0 0 var(--co-purple)}
-main{flex:1;display:flex;align-items:center;justify-content:center;padding:24px 16px}
-.card{background:#fff;border:1px solid var(--co-line);border-radius:16px;padding:36px 32px 30px;width:100%;max-width:400px;text-align:center}
-.brand{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:26px}
-.logo{font-family:"Kaushan Script",cursive;color:var(--co-purple);font-size:30px;letter-spacing:.3px}
+  min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;box-shadow:inset 0 3px 0 0 var(--co-purple);overflow-x:hidden}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 16px}
+.card{background:#fff;border:1px solid var(--co-line);border-radius:16px;padding:40px 36px 30px;width:100%;max-width:420px;text-align:center;
+  box-shadow:0 1px 2px rgba(52,57,61,.04),0 12px 32px -12px rgba(93,70,142,.18)}
+.brand{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 30px;flex-wrap:wrap}
+.logo{font-family:"Kaushan Script",cursive;color:var(--co-purple);font-size:32px;line-height:1;letter-spacing:.3px}
 .sep{width:1px;height:24px;background:var(--co-line)}
-.app{font-size:14px;font-weight:500;letter-spacing:3.92px;text-transform:uppercase}
-h1{font-size:20px;font-weight:500;margin:0 0 6px}
-p{color:var(--co-muted);margin:0 0 22px;font-size:14.5px}
-.g{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:46px;border-radius:10px;border:1px solid var(--co-purple);
-  background:var(--co-purple);color:#fff;font-size:15px;font-weight:500;text-decoration:none;cursor:pointer}
-.g:hover{background:var(--co-purple-deep)}
-.g:focus-visible{outline:3px solid #9c8ac8;outline-offset:2px}
-.g svg{background:#fff;border-radius:50%;padding:3px;width:24px;height:24px;flex:none}
-.msg{border-radius:10px;padding:10px 12px;font-size:14px;margin:0 0 16px;text-align:left}
-.msg.err{background:var(--co-salmon-soft);color:#9a4a35}
+.app{font-size:13.5px;font-weight:500;letter-spacing:3.6px;text-transform:uppercase;color:var(--co-ink)}
+h1{font-size:24px;font-weight:500;margin:0 0 8px;letter-spacing:-.2px}
+.lede{color:var(--co-muted);margin:0 auto 26px;font-size:14.5px;max-width:340px;text-wrap:balance}
+.msg{border-radius:10px;padding:10px 14px;font-size:14px;margin:0 0 18px;text-align:left;line-height:1.45}
+.msg:empty{display:none}
+.msg p{margin:0}.msg p+p{margin-top:6px}
+.msg .err{color:var(--co-err)}
+.msg.err{background:var(--co-salmon-soft)}
 .msg.info{background:var(--co-purple-soft);color:var(--co-purple-deep)}
-.foot{font-size:12.5px;color:var(--co-muted);margin-top:18px}
+.g{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:48px;padding:10px 16px;border-radius:10px;
+  border:1px solid var(--co-purple);background:var(--co-purple);color:#fff;font:inherit;font-size:15.5px;font-weight:500;text-decoration:none;cursor:pointer;
+  transition:background-color .15s,border-color .15s}
+.g:hover{background:var(--co-purple-deep);border-color:var(--co-purple-deep)}
+.g:focus-visible{outline:3px solid var(--co-purple-2);outline-offset:3px}
+.g svg{background:#fff;border-radius:50%;padding:3px;width:24px;height:24px;flex:none}
+.g[aria-disabled="true"]{background:#ebe6e0;border-color:#ddd6cd;color:#7d8287;cursor:not-allowed}
+.g[aria-disabled="true"] svg{opacity:.55}
+.foot{font-size:13px;color:var(--co-muted);margin:22px 0 0;padding-top:18px;border-top:1px solid var(--co-line);line-height:1.5}
+.foot b{font-weight:500;color:var(--co-ink)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media (max-width:480px){
+  main{padding:24px 16px;align-items:flex-start}
+  .card{padding:32px 20px 24px;margin-top:6vh}
+  .logo{font-size:28px}
+  .app{font-size:12.5px;letter-spacing:3px}
+  h1{font-size:22px}
+}
+@media (prefers-reduced-motion:reduce){.g{transition:none}}
 </style>
 </head>
 <body>
 <main>
-  <div class="card">
-    <div class="brand"><span class="logo">Cittaa</span><span class="sep"></span><span class="app">Schools Leads</span></div>
-    <h1>Sign in</h1>
-    <p>Job postings for psychologists, special educators and therapists across India.</p>
-    <div id="msg" hidden></div>
+  <section class="card" aria-labelledby="title">
+    <div class="brand" role="img" aria-label="Cittaa | Schools Leads"><span class="logo" aria-hidden="true">Cittaa</span><span class="sep" aria-hidden="true"></span><span class="app" aria-hidden="true">Schools Leads</span></div>
+    <h1 id="title">Sign in</h1>
+    <p class="lede">Daily school openings for psychologists, special educators and therapists across seven Indian cities.</p>
+    <div id="msg" class="msg" role="status" aria-live="polite" aria-atomic="true"></div>
     <a class="g" id="google" href="/auth/google">
-      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
-      Continue with Google
+      <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.7 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-2.9-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.2-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+      <span>Continue with Google</span>
     </a>
-    <div class="foot">Use your @cittaa.in account.</div>
-  </div>
+    <p class="foot">Access is limited to the Cittaa team. Use your <b>@cittaa.in</b> Google account.</p>
+  </section>
 </main>
 <script>
-{
-  const q = new URLSearchParams(location.search);
-  const msg = document.getElementById("msg");
-  const show = (text, kind) => { msg.textContent = text; msg.className = "msg " + kind; msg.hidden = false; };
-  if (q.get("error")) show(q.get("error"), "err");
-  else if (q.get("signed_out")) show("You're signed out.", "info");
-  const next = q.get("next");
-  if (next && next.startsWith("/") && !next.startsWith("//")) document.getElementById("google").href = "/auth/google?next=" + encodeURIComponent(next);
-}
+(function(){
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var msg = document.getElementById("msg");
+  var btn = document.getElementById("google");
+  var NOT_SET_UP = "Google sign-in isn't set up yet. Please try again shortly.";
+  var lines = [];
+
+  function render(){
+    msg.textContent = "";
+    var hasErr = lines.some(function(l){ return l.kind === "err"; });
+    msg.className = "msg " + (hasErr ? "err" : "info");
+    lines.forEach(function(l){
+      var p = document.createElement("p");
+      if (l.kind === "err") p.className = "err";
+      p.textContent = l.text;
+      msg.appendChild(p);
+    });
+  }
+  function add(text, kind){
+    if (lines.some(function(l){ return l.text === text; })) return;
+    lines.push({text: text, kind: kind});
+    render();
+  }
+
+  var err = q.get("error");
+  if (err) add(err.slice(0, 300), "err");
+  else if (q.get("signed_out")) add("You're signed out.", "info");
+
+  var next = q.get("next");
+  if (next && next.charAt(0) === "/" && next.charAt(1) !== "/" && next.charAt(1) !== "\\")
+    btn.href = "/auth/google?next=" + encodeURIComponent(next);
+
+  function disable(){
+    btn.setAttribute("aria-disabled", "true");
+    btn.removeAttribute("href");
+    btn.setAttribute("role", "link");
+    btn.addEventListener("click", function(e){ e.preventDefault(); });
+    // Keep real errors; drop the signed-out note and any shorter "not set up" message from /auth/google.
+    lines = lines.filter(function(l){ return l.kind === "err" && !/isn't set up yet/i.test(l.text); });
+    add(NOT_SET_UP, "err");
+  }
+
+  // If this check fails (old server, network), leave the button working.
+  fetch("/api/auth-status", {cache: "no-store", credentials: "same-origin"})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(s){ if (s && s.enabled === false) disable(); })
+    .catch(function(){});
+})();
 </script>
 </body>
 </html>

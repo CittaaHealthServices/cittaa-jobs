@@ -307,7 +307,8 @@ for _extra in ("pimpri", "chinchwad", "gandhinagar", "greater noida"):
 _CITY_KEYS[:] = sorted(list(CITY_STATE) + list(_AREA), key=len, reverse=True)
 
 _SCHOOL_RX = re.compile(
-    r"\b(?:school|vidyalaya|vidyalayam|vidyashram|vidya\s+mandir|vidyapeeth|academy|gurukul|convent|"
+    # also "schools" ("Vibgyor Group of Schools"), joined names ("EuroSchool") and "... High" ("Greenwood High")
+    r"(?:\w*schools?\b|\bhigh\s*$)|\b(?:vidyalaya|vidyalayam|vidyashram|vidya\s+mandir|vidyapeeth|academy|gurukul|convent|"
     r"high\s+school|public\s+school|world\s+school|international\s+school|prashala|shala|"
     r"educational\s+(?:society|trust|institutions?)|education\s+society|k-?12)\b", re.I)
 _NOT_SCHOOL_RX = re.compile(

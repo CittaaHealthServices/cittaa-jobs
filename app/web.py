@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import desc, or_, select
 
-from . import auth, collect, db
+from . import auth, collect, db, mailer, notify, team
 from .roles import CITIES
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -33,6 +33,11 @@ async def lifespan(_app):
         collect.renormalise()
     except Exception:
         log.exception("Could not tidy saved locations")
+    if os.environ.get("LEAD_ALERTS", "1").strip().lower() not in ("0", "false"):
+        try:
+            notify.start_alert_loop()
+        except Exception:
+            log.exception("Could not start lead alerts")
     yield
 
 
@@ -45,13 +50,14 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 IS_HTTPS = os.environ.get("RAILWAY_ENVIRONMENT") is not None or os.environ.get("PUBLIC_URL", "").startswith("https")
 OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico",
               "/api/ingest/instagram", "/api/ingest/instagram/seen",
-              "/api/ingest/instagram/state"}  # these check their own key
+              "/api/ingest/instagram/state", "/api/auth-status",
+              "/api/admin/welcome", "/api/admin/lead-alert"}  # the /api ones check their own key
 
 
 @app.middleware("http")
 async def require_sign_in(request: Request, call_next):
     path = request.url.path
-    if not auth.enabled() or path in OPEN_PATHS or path.startswith("/static/"):
+    if not auth.required() or path in OPEN_PATHS or path.startswith("/static/"):
         return await call_next(request)
     user = auth.current_user(request)
     if user is None:
@@ -68,6 +74,12 @@ def login_page(request: Request):
     if auth.enabled() and auth.current_user(request):
         return RedirectResponse(auth.safe_next(request.query_params.get("next")), status_code=303)
     return FileResponse(STATIC / "login.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/auth-status")
+def auth_status():
+    """For the sign-in page: whether Google sign-in is set up."""
+    return JSONResponse({"enabled": auth.enabled()}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/auth/google")
@@ -114,7 +126,10 @@ def logout():
 @app.get("/api/me")
 def me(request: Request):
     u = getattr(request.state, "user", None)
-    return {"auth": auth.enabled(), "email": u and u["email"], "name": u and u.get("name")}
+    out = {"auth": auth.enabled(), "email": u and u["email"], "name": u and u.get("name")}
+    if u:
+        out["team"] = team.team_members()
+    return out
 log = logging.getLogger("web")
 _cache: dict = {"at": 0.0, "body": None}
 _run_lock = threading.Lock()
@@ -232,6 +247,30 @@ def trigger(key: str = Query(...), backfill: bool = False):
 
     threading.Thread(target=work, daemon=True).start()
     return {"started": True}
+
+
+def _check_run_key(key: str) -> None:
+    expected = os.environ.get("RUN_KEY", "")
+    if not expected or not secrets.compare_digest(key, expected):
+        raise HTTPException(status_code=403, detail="Wrong key")
+
+
+@app.post("/api/admin/welcome")
+def admin_welcome(key: str = Query(...), force: bool = False, email: str = ""):
+    """Send the welcome email to team members who haven't had it (all of them with force=true,
+    or only the comma-separated `email` addresses). Needs RUN_KEY."""
+    _check_run_key(key)
+    if not mailer.configured():
+        raise HTTPException(status_code=400, detail="Email isn't set up (RESEND_API)")
+    emails = [e.strip().lower() for e in email.split(",") if e.strip()] or None
+    return notify.send_welcome(emails, force=force)
+
+
+@app.post("/api/admin/lead-alert")
+def admin_lead_alert(key: str = Query(...)):
+    """Send the new-leads alert now. Needs RUN_KEY."""
+    _check_run_key(key)
+    return {"alerted": notify.send_lead_alert()}
 
 
 @app.post("/api/ingest/instagram")

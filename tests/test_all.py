@@ -243,13 +243,13 @@ def test_everything_needs_sign_in(client):
 
 def test_cittaa_account_signs_in_and_out(client):
     c, auth, mp = client
-    _google(auth, mp, "Someone@cittaa.in")
+    _google(auth, mp, "Sairam@cittaa.in")
     state = _start(c, "/?x=1")
     r = c.get("/auth/google/callback", params={"code": "good", "state": state}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/?x=1"
     assert auth.COOKIE in r.cookies or auth.COOKIE in c.cookies
     assert c.get("/api/jobs").status_code == 200
-    assert c.get("/api/me").json()["email"] == "someone@cittaa.in"
+    assert c.get("/api/me").json()["email"] == "sairam@cittaa.in"
     assert c.get("/", follow_redirects=False).status_code == 200
     c.get("/logout", follow_redirects=False)
     c.cookies.clear()
@@ -261,7 +261,13 @@ def test_other_domains_and_bad_states_refused(client):
     _google(auth, mp, "someone@gmail.com")
     state = _start(c)
     r = c.get("/auth/google/callback", params={"code": "good", "state": state}, follow_redirects=False)
-    assert "/login?error=" in r.headers["location"] and "cittaa.in" in r.headers["location"]
+    assert "/login?error=" in r.headers["location"] and "access" in r.headers["location"]
+    assert c.get("/api/jobs").status_code == 401
+
+    _google(auth, mp, "notonlist@cittaa.in")  # right domain, not on the team list
+    state = _start(c)
+    r = c.get("/auth/google/callback", params={"code": "good", "state": state}, follow_redirects=False)
+    assert "/login?error=" in r.headers["location"]
     assert c.get("/api/jobs").status_code == 401
 
     _google(auth, mp, "someone@cittaa.in", verified=False)

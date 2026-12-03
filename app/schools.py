@@ -111,11 +111,32 @@ def sync_list(city: str) -> None:
 
 
 # ---------- discovery ----------
+SEARCH_GIVE_UP = 3  # DuckDuckGo failures in a row before searches are skipped for the rest of the run
+
+
+def _set(obj, name: str, value) -> None:
+    try:
+        setattr(obj, name, value)
+    except (AttributeError, TypeError):
+        pass
+
+
 def search_links(http: Http, query: str) -> list[str]:
-    """Result links from DuckDuckGo's plain HTML results page."""
-    r = http.get("https://html.duckduckgo.com/html/", params={"q": query})
-    if r.status_code != 200:
-        raise RuntimeError(f"search returned {r.status_code}")
+    """Result links from DuckDuckGo's plain HTML results page.
+
+    DuckDuckGo often times out from cloud servers (Railway), so after a few failures in a row it stops
+    asking for the rest of the run instead of waiting on a timeout for every school."""
+    fails = getattr(http, "search_fails", 0)
+    if fails >= SEARCH_GIVE_UP:
+        raise RuntimeError("search unavailable this run")
+    try:
+        r = http.get("https://html.duckduckgo.com/html/", params={"q": query}, timeout=10)
+        if r.status_code != 200:
+            raise RuntimeError(f"search returned {r.status_code}")
+    except Exception:
+        _set(http, "search_fails", fails + 1)
+        raise
+    _set(http, "search_fails", 0)
     out = []
     for href in re.findall(r'class="result__a"[^>]*href="([^"]+)"', r.text):
         href = href.replace("&amp;", "&")
@@ -518,8 +539,10 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         if not conn.execute(select(T.c.value).where(T.c.key == flag)).first():
             conn.execute(P.delete().where(P.c.city == city, P.c.source == "careers"))
             conn.execute(T.insert().values(key=flag, value="1"))
-        for row in conn.execute(select(P.c.id, P.c.school_name).where(P.c.city == city, P.c.source == "job_board")).all():
-            if not looks_like_school(row.school_name or ""):  # saved before the school filter got stricter
+        for row in conn.execute(select(P.c.id, P.c.school_name, P.c.school_id)
+                                .where(P.c.city == city, P.c.source == "job_board")).all():
+            # saved before the school filter got stricter; postings matched to a listed school always stay
+            if row.school_id is None and not looks_like_school(row.school_name or ""):
                 conn.execute(P.delete().where(P.c.id == row.id))
         new = save_posts(conn, city, posts, run_id, finished)
         sources_ok = [bool(stats["careers"]["schools"]), not stats["instagram"]["blocked"]]
