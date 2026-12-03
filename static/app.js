@@ -28,11 +28,13 @@ const ICON={
   x:'<svg viewBox="0 0 20 20" width="12" height="12" fill="none" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'};
 
 let D=null,POSTS=[],CITY={},CLAIMS=new Map(),ME=null,MYNAME="";
+let IS_ADMIN=false,ADMIN_CITIES=[],ADMIN_OWNER=[];const RUNNING=new Set();
 const PREF_KEY="sl_prefs_v2";
 const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,school:"",schoolName:"",limit:PAGE};
 try{Object.assign(S,JSON.parse(localStorage.getItem(PREF_KEY)||"{}"))}catch(e){}
 S.q="";S.school="";S.schoolName="";S.limit=PAGE;
 if(S.segment!=="university")S.segment="school";
+if(S.view==="admin")S.view="leads";  // admin is confirmed per session via /api/me, not restored blind
 const savePrefs=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify({view:S.view,segment:S.segment,city:S.city,role:S.role,win:S.win,unclaimed:S.unclaimed}))}catch(e){}};
 const SEG_L=()=>S.segment==="university"?"universities":"schools";
 const segWord=n=>S.segment==="university"?(n===1?"institution":"institutions"):(n===1?"school":"schools");
@@ -281,7 +283,9 @@ function renderHead(){
   const mine=POSTS.filter(p=>{const x=claimOf(p);return isMine(x)&&!["won","lost"].includes(x.status)}).length;
   $("mineCount").textContent=mine;$("mineCount").hidden=!mine;
   document.querySelectorAll(".views button").forEach(b=>{if(b.dataset.view===S.view)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")});
-  if(S.view==="mine"){$("eyebrow").textContent="My pipeline";$("h1").textContent=MYNAME?`${MYNAME.split(" ")[0]}'s leads`:"My leads";
+  if(S.view==="admin"){$("eyebrow").textContent="Admin";$("h1").textContent="Admin";
+    $("lede").textContent="Run a city's collection on demand, and manage who can sign in to Schools Leads.";}
+  else if(S.view==="mine"){$("eyebrow").textContent="My pipeline";$("h1").textContent=MYNAME?`${MYNAME.split(" ")[0]}'s leads`:"My leads";
     $("lede").textContent="Leads you've claimed, by status. Keep the status current so nobody else on the team calls the same school.";}
   else if(S.view==="schools"){$("eyebrow").textContent="Directory";$("h1").textContent=uni?"Universities we track":"Schools we track";
     $("lede").textContent=uni?"Every university and college in the round-robin, from our curated list. Those with recent openings come first.":"Every school in the round-robin, from our list and the CBSE affiliated-schools directory. Schools with recent openings come first.";}
@@ -294,12 +298,15 @@ function render(){
   if(!D)return;
   const v=S.view,desk=v==="leads"||v==="mine";
   $("leads").hidden=!desk;$("dirSec").hidden=v!=="schools";$("contactsSec").hidden=v!=="contacts";
+  $("adminSec").hidden=v!=="admin";
   $("overviewSec").hidden=false;
-  $("segTabs").hidden=v==="mine";
-  if(v!=="mine")document.querySelectorAll("#segTabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.seg===S.segment)));
+  const segShown=v!=="mine"&&v!=="admin";
+  $("segTabs").hidden=!segShown;
+  if(segShown)document.querySelectorAll("#segTabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.seg===S.segment)));
   $("kpis").hidden=!desk;document.querySelector(".overview").hidden=v!=="leads";
   $("tabs").hidden=v==="mine";$("unclaimed").closest(".toggle").hidden=v==="mine";
   renderHead();
+  if(v==="admin"){loadAdmin();return}
   if(v==="schools"){loadDir();return}
   if(v==="contacts"){loadContacts();return}
   renderHealth();renderKpis();if(v==="leads")renderCities();renderList();
@@ -435,12 +442,60 @@ async function openOutreach(id,name){
 $("oClose").onclick=()=>$("odlg").close();
 $("odlg").addEventListener("click",e=>{if(e.target===$("odlg"))$("odlg").close()});
 
+// ---------- admin ----------
+function renderRunCities(){
+  const cities=ADMIN_CITIES.length?ADMIN_CITIES:(D?D.cities.map(c=>({key:c.key,name:c.name})):[]);
+  $("runCities").innerHTML=cities.map(c=>{
+    const on=RUNNING.has(c.key);
+    return `<div class="runcity ${on?"on":""}"><span>${esc(c.name)}<small>${on?"starting…":"ready"}</small></span>
+      <button class="btn" data-runcity="${esc(c.key)}" ${on?"disabled":""} type="button">Run now</button></div>`}).join("");
+}
+function renderTeam(members){
+  const owner=new Set((ADMIN_OWNER||[]).map(e=>e.toLowerCase()));
+  const rows=(members||[]).map(m=>{
+    const isOwner=owner.has((m.email||"").toLowerCase());
+    const actions=isOwner?'<span class="muted">Owner</span>':
+      `<button class="btn sm ghost" data-toggleadmin="${esc(m.email)}" data-mkadmin="${m.is_admin?"":"1"}" data-mname="${esc(m.name)}" type="button">${m.is_admin?"Revoke admin":"Make admin"}</button>
+       <button class="btn sm ghost" data-removemember="${esc(m.email)}" data-mname="${esc(m.name)}" type="button">Remove</button>`;
+    return `<tr><td><div class="nm">${esc(m.name)}</div><div class="muted">${esc(m.email)}</div></td>
+      <td data-l="Role">${m.is_admin?'<span class="rolepill">Admin</span>':'<span class="muted">Member</span>'}</td>
+      <td data-l="">${actions}</td></tr>`}).join("");
+  $("teamTable").innerHTML=`<table class="sch"><thead><tr><th>Member</th><th>Role</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+async function loadAdmin(){
+  renderRunCities();
+  $("teamTable").innerHTML='<div class="sk sk-row"></div><div class="sk sk-row"></div>';
+  try{
+    const r=await api("/api/team");if(!r.ok)throw new Error(r.status);
+    const j=await r.json();ADMIN_OWNER=j.owner||[];renderTeam(j.members);
+  }catch(e){if(e&&e.signedOut)return;$("teamTable").innerHTML=empty("Can't load the team","The server didn't answer. Try again in a minute.")}
+}
+async function adminPost(url,body,okMsg){
+  try{
+    const r=await api(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){toast(j.detail||"Couldn't save. Try again.");return false}
+    if(j.members)renderTeam(j.members);
+    toast(okMsg);return true;
+  }catch(e){if(e&&e.signedOut)return false;toast("Couldn't save. Try again.");return false}
+}
+
 // ---------- events ----------
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool]");if(!t)return;
+  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool],[data-runcity],[data-removemember],[data-toggleadmin]");if(!t)return;
   const d=t.dataset;
   if(d.view){setView(d.view);return}
   if(d.seg){setSegment(d.seg);return}
+  if(d.runcity){const city=d.runcity;t.disabled=true;
+    try{const r=await api("/api/run/city",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({city})});
+      const j=await r.json().catch(()=>({}));
+      if(r.ok&&j.started){RUNNING.add(city);toast(`Started ${CITY[city]||city}. Leads update as it runs.`)}
+      else toast(j.reason||j.detail||"Couldn't start the run")}
+    catch(_){toast("Couldn't start the run")}
+    renderRunCities();return}
+  if(d.removemember){if(!await adminPost("/api/team/remove",{email:d.removemember},`Removed ${d.mname||d.removemember}`))return;return}
+  if(d.toggleadmin){const mk=d.mkadmin==="1";
+    if(!await adminPost("/api/team",{email:d.toggleadmin,name:d.mname||"",admin:mk},mk?"Made admin":"Admin revoked"))return;return}
   if(d.claim){t.disabled=true;if(await postClaim({post_id:d.claim}))toast("Claimed. The team will see it's yours.");t.disabled=false;return}
   if(d.edit){openDialog(d.edit);return}
   if(d.copy){const p=POSTS.find(x=>x.id===d.copy);if(p&&await copyText(summary(p)))toast("Summary copied for WhatsApp or email");else toast("Couldn't copy");return}
@@ -476,6 +531,12 @@ let qT=0;
 $("q").addEventListener("input",e=>{clearTimeout(qT);qT=setTimeout(()=>{S.q=e.target.value;S.limit=PAGE;renderList()},120)});
 $("dq").addEventListener("input",e=>{clearTimeout(dirT);dirT=setTimeout(()=>{DS.q=e.target.value.trim();DS.page=1;loadDir()},250)});
 $("cq").addEventListener("input",e=>{clearTimeout(conT);conT=setTimeout(()=>{CS.q=e.target.value.trim();CS.page=1;loadContacts()},250)});
+$("addMember").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const email=$("amEmail").value.trim(),name=$("amName").value.trim(),admin=$("amAdmin").checked;
+  if(!email)return;
+  if(await adminPost("/api/team",{email,name,admin},`Added ${name||email}`)){$("amEmail").value="";$("amName").value="";$("amAdmin").checked=false}
+});
 $("moreBtn").onclick=()=>{S.limit+=PAGE;renderList()};
 document.addEventListener("keydown",e=>{
   if(e.key==="/"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)&&!$("dlg").open&&!$("odlg").open){e.preventDefault();(S.view==="schools"?$("dq"):S.view==="contacts"?$("cq"):$("q")).focus()}
@@ -493,6 +554,10 @@ setInterval(()=>{if(!document.hidden&&!$("dlg").open)load(true)},120000);
 api("/api/me").then(r=>r.ok?r.json():null).then(m=>{
   if(!m||!m.email)return;const w=$("who");const nm=m.name||m.email;MYNAME=m.name||"";
   w.innerHTML=`<span class="av" aria-hidden="true">${esc(initials(nm))}</span><span class="nm" title="${esc(m.email)}">${esc(nm)}</span><a class="out" href="/logout">Sign out</a>`;
-  w.setAttribute("aria-label","Signed in as "+nm);w.hidden=false;if(S.view==="mine")renderHead();
+  w.setAttribute("aria-label","Signed in as "+nm);w.hidden=false;
+  IS_ADMIN=!!m.is_admin;ADMIN_CITIES=m.cities||[];
+  $("adminNav").hidden=!IS_ADMIN;
+  if(!IS_ADMIN&&S.view==="admin")setView("leads");
+  if(S.view==="mine")renderHead();
 }).catch(()=>{});
 })();

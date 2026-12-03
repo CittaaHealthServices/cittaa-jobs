@@ -126,10 +126,12 @@ def logout():
 
 @app.get("/api/me")
 def me(request: Request):
-    u = getattr(request.state, "user", None)
+    u = getattr(request.state, "user", None) or auth.current_user(request)
     out = {"auth": auth.enabled(), "email": u and u["email"], "name": u and u.get("name")}
     if u:
         out["team"] = team.team_members()
+        out["is_admin"] = team.is_admin(u["email"])
+        out["cities"] = [{"key": k, "name": v["name"]} for k, v in CITIES.items()]
     return out
 log = logging.getLogger("web")
 _cache: dict = {"at": 0.0, "body": None}
@@ -631,6 +633,89 @@ def admin_lead_alert(key: str = Query(...)):
     """Send the new-leads alert now. Needs RUN_KEY."""
     _check_run_key(key)
     return {"alerted": notify.send_lead_alert()}
+
+
+# ---------- admin: team management + per-city run (signed-in admins only) ----------
+def _require_admin(request: Request) -> dict:
+    u = auth.current_user(request) or getattr(request.state, "user", None)
+    if not u or not team.is_admin(u.get("email")):
+        raise HTTPException(status_code=403, detail="Admins only")
+    return u
+
+
+@app.get("/api/team")
+def team_list(request: Request):
+    _require_admin(request)
+    return JSONResponse({"members": team.team_members(), "owner": team.admin_defaults()},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/team")
+async def team_add(request: Request):
+    admin = _require_admin(request)
+    body = await request.json()
+    try:
+        m = team.add_member(body.get("email", ""), body.get("name", ""), bool(body.get("admin")),
+                            by=admin["email"])
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "member": m, "members": team.team_members()}
+
+
+@app.post("/api/team/remove")
+async def team_remove(request: Request):
+    admin = _require_admin(request)
+    body = await request.json()
+    email = (body.get("email") or "").strip().lower()
+    if email == (admin.get("email") or "").lower():
+        raise HTTPException(status_code=400, detail="You can't remove your own access.")
+    try:
+        team.remove_member(email)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "members": team.team_members()}
+
+
+_city_lock = threading.Lock()
+_cities_running: set[str] = set()
+
+
+@app.post("/api/run/city")
+async def run_city(request: Request):
+    """Start one city's collection now (admin only), in the web process, like the nightly runner.
+    No-ops if that city is already running (here or on its cron runner)."""
+    _require_admin(request)
+    body = await request.json()
+    city = (body.get("city") or "").strip().lower()
+    if city not in CITIES:
+        raise HTTPException(status_code=400, detail="Unknown city")
+    with _city_lock:
+        if city in _cities_running:
+            return {"started": False, "city": city, "reason": "A run for this city is already going."}
+        with db.engine.connect() as conn:
+            row = conn.execute(select(db.city_runs).where(
+                db.city_runs.c.city == city, db.city_runs.c.status == "running"
+            ).order_by(desc(db.city_runs.c.id)).limit(1)).mappings().first()
+        started_at = row["started_at"] if row else None
+        if started_at is not None:
+            if started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=UTC)
+            if datetime.now(UTC) - started_at < timedelta(hours=2):
+                return {"started": False, "city": city, "reason": "A run for this city is already going."}
+        _cities_running.add(city)
+
+    def work():
+        from . import schools
+        try:
+            schools.run(city)
+        except Exception:
+            log.exception("Manual city run failed: %s", city)
+        finally:
+            _cities_running.discard(city)
+            _cache["body"] = None
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"started": True, "city": city}
 
 
 @app.post("/api/ingest/instagram")

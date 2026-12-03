@@ -118,9 +118,24 @@ blocked the scraper that night is visible instead of silently missing.
 
 ## Sign-in
 
-Only the people on the team list can sign in with Google: `TEAM` in `app/team.py`, or the addresses in
-`ALLOWED_EMAILS` when that is set. Anyone else is told "This account doesn't have access to Schools
-Leads. Ask Sairam to add you." Removing someone from the list also ends their current session.
+Only the people on the team list can sign in with Google. The list lives in the `team_members` table and
+is managed from the **Admin** area in the app (see below); it is seeded once from `TEAM` in `app/team.py`.
+Setting `ALLOWED_EMAILS` on the `web` service is an emergency override that replaces the table entirely.
+Anyone else is told "This account doesn't have access to Schools Leads. Ask Sairam to add you." Removing
+someone (deactivating them) also ends their current session.
+
+## Admin area
+
+Admins get an **Admin** tab in the app (`team.is_admin`; the `ADMIN_EMAILS` owners — default
+`sairam@cittaa.in` — are always admin and can't be locked out). It has two panels:
+
+- **Run a city now**: a per-city button that starts that city's collection immediately in the `web`
+  process, exactly like the nightly runner (`POST /api/run/city {city}`, admin only). It no-ops if that
+  city is already running (here or on its cron runner). Instagram runs only if the `web` service also has
+  `APIFY_TOKEN`; otherwise that step is skipped and the website/careers, job-board and contact steps run.
+- **Team access**: add or remove people and grant/revoke admin (`GET/POST /api/team`,
+  `POST /api/team/remove`, admin only). Changes take effect immediately, including ending a removed
+  person's session.
 
 Sign-in is required as soon as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set on the `web`
 service, and always on Railway (or wherever `AUTH_REQUIRED=1`), even before Google is set up: then
@@ -182,7 +197,9 @@ hand: `python -m app.contacts --city hyderabad [--limit N]`.
 - `DATABASE_URL`: set by Railway from the Postgres service.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: Google sign-in (web service).
 - `PUBLIC_URL`: the site's address, e.g. `https://schoolleads.cittaahealth.com`.
-- `ALLOWED_EMAILS`: comma-separated addresses allowed to sign in; replaces the `TEAM` list in `app/team.py`.
+- `ALLOWED_EMAILS`: comma-separated addresses allowed to sign in — an emergency override that replaces the
+  `team_members` table. Normally unset, so the Admin area (the table) is the source of truth.
+- `ADMIN_EMAILS`: comma-separated owners who are always admin and always allowed (default `sairam@cittaa.in`).
 - `AUTH_REQUIRED`: `1` to require sign-in even without the Google settings; `0` to leave the site open
   on Railway (not recommended). Defaults to required on Railway.
 - `RESEND_API` (or `RESEND_API_KEY`): Resend API key for sending email.
