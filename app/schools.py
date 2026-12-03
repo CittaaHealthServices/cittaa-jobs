@@ -612,9 +612,11 @@ def hot_school_ids(city: str, schools: list[dict], now: datetime) -> set[str]:
 
 
 def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, pause: Callable = time.sleep,
-        skip_boards: bool = False, cbse_refresh: Callable | None = None, apify_poster: Callable | None = None) -> dict:
-    """One night's run for a city. `cbse_refresh` (tests) replaces the CBSE directory import; by default it
-    runs when the city's last import is older than CBSE_REFRESH_DAYS. Pass False to skip it."""
+        skip_boards: bool = False, cbse_refresh: Callable | None = None, nirf_refresh: Callable | None = None,
+        apify_poster: Callable | None = None) -> dict:
+    """One night's run for a city. `cbse_refresh` / `nirf_refresh` (tests) replace the CBSE and NIRF directory
+    imports; by default each runs when the city's last import is older than its refresh window. Pass False to
+    skip one."""
     if city not in CITIES:
         raise SystemExit(f"Unknown city {city!r}; use one of {', '.join(CITIES)}")
     db.init()
@@ -649,6 +651,16 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         except Exception as e:  # noqa: BLE001  (the directory is a bonus; the run goes on without it)
             log.warning("CBSE import failed: %s", e)
             stats["cbse"] = {"errors": [f"{type(e).__name__}: {str(e)[:200]}"]}
+    if nirf_refresh is None:
+        from . import nirf
+        if nirf.due(city):
+            nirf_refresh = nirf.refresh
+    if nirf_refresh:
+        try:
+            stats["nirf"] = nirf_refresh(city)
+        except Exception as e:  # noqa: BLE001  (the rankings are a bonus; the run goes on without them)
+            log.warning("NIRF import failed: %s", e)
+            stats["nirf"] = {"errors": [f"{type(e).__name__}: {str(e)[:200]}"]}
     S = db.schools
     with db.engine.connect() as conn:
         everyone = [dict(r) for r in conn.execute(select(S).where(S.c.city == city, S.c.active.is_(True))).mappings()]
