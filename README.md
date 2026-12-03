@@ -33,10 +33,17 @@ table tagged `segment="university"`, seeded from `data/universities.csv` (`city,
 `type` is `University` or `College`), and the nightly city runner crawls them with the same three agents and the
 contact scraper, in the same round-robin. `app/institutions.sync_list(city)` runs at the start of each city run
 to add new institutions, refresh changed details and deactivate removed ones (touching only `segment="university"`
-rows). There is no public directory import for them yet, so the list grows from that file; the job-board agent still
-surfaces any university/college employer in a city (via `app.roles.looks_like_university`), even one not on the list,
-and tags its postings `segment="university"`. The app shows them under a **Schools / Universities** toggle that runs
-across the leads, directory and call-sheet views. By hand: `python -m app.institutions --city hyderabad` (or `--all`).
+rows). Alongside that hand-curated list, `app/nirf.py` imports the public **NIRF** rankings
+(nirfindia.org) as a directory — the universities' equivalent of the CBSE import for schools: it reads the
+latest year's category pages (Overall, University, College, Engineering, Management, Medical, …), keeps the
+institutions whose city/state fall in a city's coverage (the same whole-state coverage as schools, with
+Maharashtra split Mumbai/Pune and Delhi taking the NCR), and upserts them as `segment="university"`,
+`source="nirf"` rows, merging with — never duplicating — the seed entries. It refreshes per city when the
+last import is older than `NIRF_REFRESH_DAYS` (default 30). The job-board agent also surfaces any
+university/college employer in a city (via `app.roles.looks_like_university`), even one on neither list, and
+tags its postings `segment="university"`. The app shows them all under a **Schools / Universities** toggle
+that runs across the leads, directory and call-sheet views. By hand: `python -m app.institutions --city
+hyderabad` or `python -m app.nirf --city hyderabad` (or `--all`).
 
 ### CBSE directory import
 
@@ -212,6 +219,8 @@ hand: `python -m app.contacts --city hyderabad [--limit N]`.
 - `BUCKET_SIZE`: schools per round-robin bucket (default 60).
 - `BUCKETS_PER_RUN`: buckets per run, cycled run by run (default `4,5`).
 - `CBSE_REFRESH_DAYS`: days between CBSE directory imports per city (default 30).
+- `NIRF_REFRESH_DAYS`: days between NIRF rankings imports per city (default 30).
+- `NIRF_YEAR`: NIRF ranking year to read (default the current year, falling back to the year before).
 - `CONTACTS`: `off` to skip the nightly contact (phone/e-mail) collection.
 - `CONTACT_LIMIT`: how many school sites the contact step reads per run (default 120; `0` = no cap).
 - `APIFY_TOKEN`: Apify API token for per-school Instagram on Railway (unset: Apify is not used).
