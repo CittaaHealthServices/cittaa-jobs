@@ -44,7 +44,8 @@ app = FastAPI(title="Schools Leads", docs_url=None, redoc_url=None, openapi_url=
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 IS_HTTPS = os.environ.get("RAILWAY_ENVIRONMENT") is not None or os.environ.get("PUBLIC_URL", "").startswith("https")
 OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico",
-              "/api/ingest/instagram", "/api/ingest/instagram/seen"}  # these check their own key
+              "/api/ingest/instagram", "/api/ingest/instagram/seen",
+              "/api/ingest/instagram/state"}  # these check their own key
 
 
 @app.middleware("http")
@@ -313,6 +314,71 @@ def _remember_seen(new: dict[str, str]) -> None:
             conn.execute(T.update().where(T.c.key == "ig_seen").values(value=json.dumps(seen)))
         else:
             conn.execute(T.insert().values(key="ig_seen", value=json.dumps(seen)))
+
+
+_DEFAULT_IG_ACCOUNTS = [
+    {"handle": "teacher_jobs_hyderabad", "city": "hyderabad", "note": "MySchoolHR Hyderabad"},
+    {"handle": "hyderabadjobs", "city": "hyderabad", "note": "general Hyderabad jobs"},
+    {"handle": "teachingvacancydelhincr", "city": "delhi", "note": ""},
+    {"handle": "schoolshiring", "city": "delhi", "note": ""},
+    {"handle": "eduvacancy", "city": "", "note": "all India"},
+    {"handle": "teachersrecruiter", "city": "", "note": "all India"},
+    {"handle": "teachersjob.ind", "city": "", "note": "all India"},
+    {"handle": "jobsyouprefer", "city": "", "note": "all India"},
+]
+
+
+def _setting(conn, key: str, default):
+    row = conn.execute(select(db.settings.c.value).where(db.settings.c.key == key)).first()
+    return json.loads(row[0]) if row else default
+
+
+def _put_setting(conn, key: str, value) -> None:
+    T = db.settings
+    if conn.execute(select(T.c.key).where(T.c.key == key)).first():
+        conn.execute(T.update().where(T.c.key == key).values(value=json.dumps(value)))
+    else:
+        conn.execute(T.insert().values(key=key, value=json.dumps(value)))
+
+
+@app.get("/api/ingest/instagram/state")
+def instagram_state(request: Request):
+    """What the daily Instagram check needs: the accounts to read and the last day it ran."""
+    if not _ig_key_ok(request):
+        raise HTTPException(status_code=403, detail="Wrong key")
+    with db.engine.connect() as conn:
+        return {"accounts": _setting(conn, "ig_accounts", _DEFAULT_IG_ACCOUNTS),
+                "last_check": _setting(conn, "ig_last_check", None),
+                "seen": sorted(_setting(conn, "ig_seen", {}))}
+
+
+@app.post("/api/ingest/instagram/state")
+async def instagram_state_update(request: Request):
+    """{add: [{handle, city, note}], remove: [handle], checked: "YYYY-MM-DD", blocked: [handle]}"""
+    if not _ig_key_ok(request):
+        raise HTTPException(status_code=403, detail="Wrong key")
+    body = await request.json()
+    with db.engine.begin() as conn:
+        accounts = _setting(conn, "ig_accounts", _DEFAULT_IG_ACCOUNTS)
+        have = {a["handle"] for a in accounts}
+        added = []
+        for a in (body.get("add") or [])[:10]:
+            h = str(a.get("handle", "")).strip().lstrip("@").lower()
+            city = a.get("city") or ""
+            if re.fullmatch(r"[\w.]{1,40}", h) and h not in have and (city == "" or city in CITIES):
+                accounts.append({"handle": h, "city": city, "note": str(a.get("note") or "")[:120],
+                                 "added": date.today().isoformat()})
+                have.add(h)
+                added.append(h)
+        drop = {str(h).lstrip("@").lower() for h in (body.get("remove") or [])}
+        accounts = [a for a in accounts if a["handle"] not in drop]
+        for a in accounts:
+            if a["handle"] in set(body.get("blocked") or []):
+                a["blocked"] = date.today().isoformat()
+        _put_setting(conn, "ig_accounts", accounts)
+        if body.get("checked"):
+            _put_setting(conn, "ig_last_check", str(body["checked"])[:10])
+    return {"accounts": len(accounts), "added": added, "removed": sorted(drop & have)}
 
 
 @app.get("/api/ingest/instagram/seen")

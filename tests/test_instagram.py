@@ -105,3 +105,21 @@ def test_raw_posts_from_the_browser_are_parsed_and_remembered(monkeypatch):
         r = c.post("/api/ingest/instagram", json={"posts": raw}, headers=h).json()
         assert r["saved"] == 2 and r["new"] == 2          # only the second post has our roles (2 of them)
         assert c.get("/api/ingest/instagram/seen", headers=h).json()["seen"] == ["DgOther0001", "Dgb2Ik-yh2d"]
+
+
+def test_account_list_grows_and_last_check_is_kept(monkeypatch):
+    db.meta.drop_all(db.engine)
+    db.init()
+    monkeypatch.setenv("INGEST_KEY", "k" * 20)
+    h = {"X-Ingest-Key": "k" * 20}
+    with TestClient(web.app) as c:
+        assert c.get("/api/ingest/instagram/state").status_code == 403
+        st = c.get("/api/ingest/instagram/state", headers=h).json()
+        assert len(st["accounts"]) == 8 and st["last_check"] is None
+        r = c.post("/api/ingest/instagram/state", headers=h, json={
+            "add": [{"handle": "@Teacher_Jobs_Pune", "city": "pune"}, {"handle": "eduvacancy"},
+                    {"handle": "bad handle!"}, {"handle": "x_jobs", "city": "kolkata"}],
+            "remove": ["hyderabadjobs"], "checked": "2026-12-04"}).json()
+        assert r == {"accounts": 8, "added": ["teacher_jobs_pune"], "removed": ["hyderabadjobs"]}
+        st = c.get("/api/ingest/instagram/state", headers=h).json()
+        assert st["last_check"] == "2026-12-04" and "teacher_jobs_pune" in {a["handle"] for a in st["accounts"]}
