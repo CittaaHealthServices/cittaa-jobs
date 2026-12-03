@@ -140,6 +140,19 @@ lead_claims = Table(  # who on the team is working a lead, so a school isn't con
     Column("note", Text),
 )
 
+portal_onboardings = Table(  # won leads that were onboarded to portal.cittaa.in (app/onboarding.py)
+    "portal_onboardings", meta,
+    Column("post_id", String(20), primary_key=True),       # school_posts.id (the won lead)
+    Column("sales_ref", String(100), nullable=False),      # leads:<post id>, the key the portal knows it by
+    Column("school_id", String(16)),                        # schools.id, when the lead is on our list
+    Column("school_name", Text, nullable=False),
+    Column("portal_slug", String(40), nullable=False),
+    Column("portal_url", Text, nullable=False),
+    Column("onboarded_by", Text, nullable=False),           # email of the admin who pressed Onboard
+    Column("onboarded_at", DateTime(timezone=True), nullable=False),
+    Column("welcome_sent_at", DateTime(timezone=True)),
+)
+
 Index("ix_schools_city_active", schools.c.city, schools.c.active)
 Index("ix_school_posts_school", school_posts.c.school_id)
 
