@@ -156,7 +156,7 @@ def parse_rows(html: str) -> list[dict]:
         if len(cells) < 5:
             continue
         row = {"aff_no": None, "school_code": None, "district": None, "level": None, "name": None, "head": None,
-               "address": None, "website": None}
+               "address": None, "website": None, "phone": None, "email": None}
         for c in cells:
             if re.search(r"Aff\.?\s*No", c, re.I):
                 m = re.search(r"Aff\.?\s*No\.?\s*:?\s*(\d+)", c, re.I)
@@ -185,8 +185,21 @@ def parse_rows(html: str) -> list[dict]:
             row["name"] = nice_name(row["name"])
             if row["head"] and row["head"].isupper():
                 row["head"] = nice_name(row["head"])
+            _attach_contacts(row, " ".join(cells))
             out.append(row)
     return out
+
+
+def _attach_contacts(row: dict, blob: str) -> None:
+    """Pull the phone and e-mail the directory lists for a school into its row (for the call sheet)."""
+    from . import contacts
+    emails = [e for e in contacts.emails_from_text(blob)
+              if not e.endswith(("@cbse.gov.in", "@cbse.nic.in"))]
+    phones = contacts._labelled(blob, "phone|mobile|contact|tel|std")
+    if emails:
+        row["email"] = json.dumps(emails[:4])
+    if phones:
+        row["phone"] = json.dumps(phones[:4])
 
 
 # ---------- fetching ----------
@@ -385,6 +398,14 @@ def save_city(city: str, rows: list[dict], complete: bool) -> dict:
 
         details = lambda r: dict(aff_no=r["aff_no"], head=r["head"], address=r["address"], level=r["level"],  # noqa: E731
                                  district=r["district"])
+
+        def contact_vals(r):
+            # the directory's phone/e-mail, but never clobber contacts the website crawl already found
+            return dict(phone=r.get("phone"), email=r.get("email"),
+                        contact_source="cbse" if (r.get("phone") or r.get("email")) else None)
+
+        def keep_contacts(existing):
+            return (existing.get("contact_source") or "") in ("website", "both")
         for aff, r in by_aff.items():
             h = have_aff.get(aff)
             if h is None:
@@ -394,6 +415,8 @@ def save_city(city: str, rows: list[dict], complete: bool) -> dict:
             if h is not None:
                 used.add(h["id"])
                 vals = details(r)
+                if not keep_contacts(h) and (r.get("phone") or r.get("email")):
+                    vals |= contact_vals(r)
                 if (h.get("source") or "csv") == "cbse":
                     vals |= dict(name=r["name"], active=True, type=school_type(r["name"]),
                                  area=(r["district"] or "").title() or h.get("area"))
@@ -404,12 +427,14 @@ def save_city(city: str, rows: list[dict], complete: bool) -> dict:
                 continue
             sid = cbse_id(aff)
             if sid in have_ids:   # cannot happen unless an affiliation number changed hands; keep the row fresh
-                conn.execute(S.update().where(S.c.id == sid).values(name=r["name"], active=True, **details(r)))
+                conn.execute(S.update().where(S.c.id == sid).values(name=r["name"], active=True,
+                                                                    **details(r), **contact_vals(r)))
                 st["updated"] += 1
                 continue
             conn.execute(S.insert().values(
                 id=sid, city=city, name=r["name"], area=(r["district"] or "").title() or None,
-                type=school_type(r["name"]), website=r["website"], active=True, source="cbse", **details(r)))
+                type=school_type(r["name"]), website=r["website"], active=True, source="cbse",
+                **details(r), **contact_vals(r)))
             have_ids.add(sid)
             st["added"] += 1
         if complete:

@@ -170,6 +170,7 @@ function fillSelects(){
   $("fStatus").innerHTML=opt("","Any owner",S.status)+opt("mine","Claimed by me",S.status)+opt("claimed","Claimed by anyone",S.status)+STATUSES.map(s=>opt(s,"Status: "+STATUS_L[s],S.status)).join("");
   $("unclaimed").checked=!!S.unclaimed;
   $("dCity").innerHTML=opt("","All regions",DS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(c.total)})`,DS.city)).join("");
+  $("cCity").innerHTML=opt("","All regions",CS.city)+D.cities.map(c=>opt(c.key,`${c.name} (${nf(c.total)})`,CS.city)).join("");
 }
 function match(p,ignore){
   if(S.school&&p.school_id!==S.school)return false;
@@ -272,17 +273,21 @@ function renderHead(){
     $("lede").textContent="Leads you've claimed, by status. Keep the status current so nobody else on the team calls the same school.";}
   else if(S.view==="schools"){$("eyebrow").textContent="Directory";$("h1").textContent="Schools we track";
     $("lede").textContent="Every school in the round-robin, from our list and the CBSE affiliated-schools directory. Schools with recent openings come first.";}
+  else if(S.view==="contacts"){$("eyebrow").textContent="Call sheet";$("h1").textContent="Contacts & call list";
+    $("lede").textContent="Phone and email for each school, with its current openings, gathered from the CBSE directory and the school's website. Schools with openings and a phone come first. Draft outreach from any row — nothing is sent until you send it.";}
   else{$("eyebrow").textContent=c?`Lead desk · ${c}`:"Lead desk";$("h1").textContent=c?`School hiring leads in ${c}`:"School hiring leads";
     $("lede").textContent="Schools hiring psychologists, special educators, occupational, speech and behaviour therapists, found on careers pages, Instagram and job boards. Newest first.";}
 }
 function render(){
   if(!D)return;
-  const v=S.view;
-  $("leads").hidden=v==="schools";$("dirSec").hidden=v!=="schools";
-  $("kpis").hidden=v==="schools";document.querySelector(".overview").hidden=v!=="leads";
+  const v=S.view,desk=v==="leads"||v==="mine";
+  $("leads").hidden=!desk;$("dirSec").hidden=v!=="schools";$("contactsSec").hidden=v!=="contacts";
+  $("overviewSec").hidden=false;
+  $("kpis").hidden=!desk;document.querySelector(".overview").hidden=v!=="leads";
   $("tabs").hidden=v==="mine";$("unclaimed").closest(".toggle").hidden=v==="mine";
   renderHead();
   if(v==="schools"){loadDir();return}
+  if(v==="contacts"){loadContacts();return}
   renderHealth();renderKpis();if(v==="leads")renderCities();renderList();
 }
 function setView(v){S.view=v;S.limit=PAGE;if(v!=="leads")S.status=S.status==="mine"?"":S.status;savePrefs();fillSelects();render();window.scrollTo({top:0})}
@@ -348,15 +353,80 @@ function renderDir(j){
       <button class="btn sm" data-page="${j.page+1}" type="button" ${j.page>=j.pages?"disabled":""}>Next</button></span></div>`;
 }
 
+// ---------- call sheet (server-paged) ----------
+const CS={city:"",district:"",have:"",q:"",page:1};let conSeq=0,conT=0;
+function conParams(extra){const u=new URLSearchParams();for(const k of ["city","district","have","q"])if(CS[k])u.set(k,CS[k]);
+  Object.entries(extra||{}).forEach(([k,v])=>u.set(k,v));return u.toString()}
+async function loadContacts(){
+  const seq=++conSeq;
+  $("ccsv").href="/api/contacts?"+conParams({csv:"true"});
+  if(!$("contacts").querySelector("table"))$("contacts").innerHTML='<div class="sk sk-row"></div>'.repeat(6);
+  else $("contacts").setAttribute("aria-busy","true");
+  try{
+    const r=await api("/api/contacts?"+conParams({page:CS.page}));if(!r.ok)throw new Error(r.status);
+    const j=await r.json();if(seq!==conSeq)return;renderContacts(j);
+  }catch(e){if(e&&e.signedOut)return;$("contacts").innerHTML=empty("Can't load the call sheet","The server didn't answer. Try again in a minute.")}
+  finally{$("contacts").removeAttribute("aria-busy")}
+}
+function renderContacts(j){
+  if(CS.city){$("cDistrict").innerHTML=opt("","All districts",CS.district)+(j.districts||[]).map(d=>opt(d.name,`${title(d.name)} (${nf(d.schools)})`,CS.district)).join("");$("cDistrict").disabled=false}
+  else{$("cDistrict").innerHTML=opt("","Pick a region for districts","");$("cDistrict").disabled=true}
+  if(!j.schools.length){$("contacts").innerHTML=empty("No schools match","Contacts fill in city by city as the nightly run reads each school. Try another filter, or check back after tonight's run.");return}
+  const tel=p=>`<a href="tel:${esc(p.replace(/\s/g,""))}">${esc(p)}</a>`;
+  const mail=e=>`<a href="mailto:${esc(e)}">${esc(e)}</a>`;
+  const dash='<span class="muted">—</span>';
+  const from=(j.page-1)*j.per_page+1,to=from+j.schools.length-1;
+  $("contacts").innerHTML=`<table class="sch"><thead><tr><th>School</th><th>Principal</th><th>Phone</th><th>Email</th><th>Openings</th><th></th></tr></thead><tbody>${
+    j.schools.map(s=>`<tr><td><div class="nm">${esc(s.name)}</div><div class="muted">${esc([CITY[s.city]||s.city,s.district?title(s.district):s.area].filter(Boolean).join(" · "))}</div>${s.contact_source?`<div class="csrc">via ${esc(s.contact_source==="both"?"CBSE + site":s.contact_source)}</div>`:""}</td>
+      <td data-l="Principal">${s.head?esc(s.head):dash}</td>
+      <td data-l="Phone"><div class="ct-contact">${s.phone.length?s.phone.map(tel).join(""):dash}</div></td>
+      <td data-l="Email"><div class="ct-contact">${s.email.length?s.email.map(mail).join(""):dash}</div></td>
+      <td data-l="Openings">${s.open_roles.length?`<div class="ct-roles">${s.open_roles.map(r=>`<span class="rolechip">${esc(r)}</span>`).join("")}</div>`:(s.open?`<span class="rolechip">${s.open} open</span>`:dash)}</td>
+      <td data-l=""><button class="btn sm" data-draft="${esc(s.id)}" data-draftname="${esc(s.name)}" type="button">Draft outreach</button></td></tr>`).join("")}</tbody></table>
+    <div class="pager"><span class="num">${nf(from)}–${nf(to)} of ${nf(j.total)} schools · ${nf(j.reachable)} with a phone or email</span><span class="pg">
+      <button class="btn sm" data-cpage="${j.page-1}" type="button" ${j.page<=1?"disabled":""}>Previous</button>
+      <span class="num">Page ${j.page} of ${nf(j.pages)}</span>
+      <button class="btn sm" data-cpage="${j.page+1}" type="button" ${j.page>=j.pages?"disabled":""}>Next</button></span></div>`;
+}
+
+// ---------- outreach drafts ----------
+function draftBlock(title,d,extra){
+  const subj=d.subject?`<p class="subj">Subject: <b>${esc(d.subject)}</b></p>`:"";
+  return `<div class="odraft"><div class="dh"><h3>${esc(title)}</h3><button class="btn ghost sm" data-ocopy="${esc(extra)}" type="button">${ICON.copy}Copy</button></div>${subj}<pre>${esc(d.text)}</pre></div>`;
+}
+let oDrafts={};
+async function openOutreach(id,name){
+  oDrafts={};
+  $("oSub").textContent=name||"";
+  $("oNote").innerHTML=`${ICON.warn}<span>These are drafts. Review and send them yourself — nothing is sent from here.</span>`;
+  $("oBody").innerHTML='<div class="sk sk-row"></div>'.repeat(3);
+  $("odlg").showModal();
+  try{
+    const r=await api("/api/outreach?school_id="+encodeURIComponent(id));if(!r.ok)throw new Error(r.status);
+    const j=await r.json();
+    oDrafts={intro:j.intro.subject+"\n\n"+j.intro.text,follow:j.follow_up.subject+"\n\n"+j.follow_up.text,call:j.call_script};
+    const to=[j.school.phone.length?"☎ "+j.school.phone.join(", "):"",j.school.email.length?"✉ "+j.school.email.join(", "):""].filter(Boolean).join("   ");
+    $("oBody").innerHTML=(to?`<p class="ct-note">${esc(to)}</p>`:"")+
+      draftBlock("Intro email",j.intro,"intro")+
+      draftBlock("Follow-up email",j.follow_up,"follow")+
+      draftBlock("Phone call script",{text:j.call_script},"call");
+  }catch(e){if(e&&e.signedOut)return;$("oBody").innerHTML=empty("Couldn't load drafts","The server didn't answer. Close this and try again.")}
+}
+$("oClose").onclick=()=>$("odlg").close();
+$("odlg").addEventListener("click",e=>{if(e.target===$("odlg"))$("odlg").close()});
+
 // ---------- events ----------
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-view],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-empty],[data-clearschool]");if(!t)return;
+  const t=e.target.closest("[data-view],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool]");if(!t)return;
   const d=t.dataset;
   if(d.view){setView(d.view);return}
   if(d.claim){t.disabled=true;if(await postClaim({post_id:d.claim}))toast("Claimed. The team will see it's yours.");t.disabled=false;return}
   if(d.edit){openDialog(d.edit);return}
   if(d.copy){const p=POSTS.find(x=>x.id===d.copy);if(p&&await copyText(summary(p)))toast("Summary copied for WhatsApp or email");else toast("Couldn't copy");return}
   if(d.page){DS.page=+d.page;loadDir();$("dirSec").scrollIntoView({block:"start"});return}
+  if(d.cpage){CS.page=+d.cpage;loadContacts();$("contactsSec").scrollIntoView({block:"start"});return}
+  if(d.draft){openOutreach(d.draft,d.draftname);return}
+  if(d.ocopy){const txt=oDrafts[d.ocopy];if(txt&&await copyText(txt))toast("Draft copied to clipboard");else toast("Couldn't copy");return}
   if(d.pick){S.school=d.pick;S.schoolName=d.pickname;S.city=d.pickcity;S.district="";S.win="all";S.unclaimed=false;S.status="";setView("leads");return}
   if(d.clearschool!==undefined){S.school="";S.schoolName=""}
   if(d.city!==undefined){S.city=S.city===d.city?"":d.city;S.district="";fillSelects()}
@@ -377,13 +447,17 @@ document.addEventListener("change",async e=>{
   if(t.id==="dCity"){DS.city=t.value;DS.district="";DS.page=1;loadDir();return}
   if(t.id==="dDistrict"){DS.district=t.value;DS.page=1;loadDir();return}
   if(t.id==="dType"){DS.type=t.value;DS.page=1;loadDir();return}
+  if(t.id==="cCity"){CS.city=t.value;CS.district="";CS.page=1;loadContacts();return}
+  if(t.id==="cDistrict"){CS.district=t.value;CS.page=1;loadContacts();return}
+  if(t.id==="cHave"){CS.have=t.value;CS.page=1;loadContacts();return}
 });
 let qT=0;
 $("q").addEventListener("input",e=>{clearTimeout(qT);qT=setTimeout(()=>{S.q=e.target.value;S.limit=PAGE;renderList()},120)});
 $("dq").addEventListener("input",e=>{clearTimeout(dirT);dirT=setTimeout(()=>{DS.q=e.target.value.trim();DS.page=1;loadDir()},250)});
+$("cq").addEventListener("input",e=>{clearTimeout(conT);conT=setTimeout(()=>{CS.q=e.target.value.trim();CS.page=1;loadContacts()},250)});
 $("moreBtn").onclick=()=>{S.limit+=PAGE;renderList()};
 document.addEventListener("keydown",e=>{
-  if(e.key==="/"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)&&!$("dlg").open){e.preventDefault();(S.view==="schools"?$("dq"):$("q")).focus()}
+  if(e.key==="/"&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)&&!$("dlg").open&&!$("odlg").open){e.preventDefault();(S.view==="schools"?$("dq"):S.view==="contacts"?$("cq"):$("q")).focus()}
 });
 $("csv").onclick=()=>{
   const q=v=>`"${String(v==null?"":v).replace(/"/g,'""')}"`;

@@ -147,6 +147,20 @@ Emails go through [Resend](https://resend.com) (set `RESEND_API`).
 - **Claims** (`GET /api/claims`, `POST /api/claims {post_id, status?, note?, release?}`): the signed-in team member
   claims a lead so nobody else contacts the same school; status is new, contacted, meeting, won or lost. Only
   the person who claimed a lead can change or release it (others get 409 with the owner). Kept in `lead_claims`.
+- **Call sheet** (`GET /api/contacts?city=&district=&have=&q=&page=`): each active school with its phone, e-mail,
+  principal and current openings. Schools with openings and a phone come first; `have`=phone|email|any limits it
+  to reachable schools; `districts` lists the city's districts; `csv=true` downloads the whole filtered sheet.
+- **Outreach drafts** (`GET /api/outreach?school_id=` or `?post_id=`): an intro e-mail, a follow-up and a phone
+  call script for one school, personalised with its name, principal and open roles. **Drafts only — nothing is
+  sent.** The team reviews and sends them. Rendering lives in `app/outreach.py`.
+
+### Contact collection
+
+Each night, for that run's round-robin buckets, `app/contacts.py` gathers each school's phone and e-mail: the
+CBSE directory row carries them (parsed in `app/cbse.py`), and the school's own site (home + a contact/about page)
+is read for `tel:`/`mailto:` links, e-mail text and Indian phone numbers. The two are merged, best first, and a
+later CBSE refresh never clobbers a number found on the website. A school is re-read at most every 45 days. By
+hand: `python -m app.contacts --city hyderabad [--limit N]`.
 
 ## Environment variables
 
@@ -166,6 +180,8 @@ Emails go through [Resend](https://resend.com) (set `RESEND_API`).
 - `BUCKET_SIZE`: schools per round-robin bucket (default 60).
 - `BUCKETS_PER_RUN`: buckets per run, cycled run by run (default `4,5`).
 - `CBSE_REFRESH_DAYS`: days between CBSE directory imports per city (default 30).
+- `CONTACTS`: `off` to skip the nightly contact (phone/e-mail) collection.
+- `CONTACT_LIMIT`: how many school sites the contact step reads per run (default 120; `0` = no cap).
 - `APIFY_TOKEN`: Apify API token for per-school Instagram on Railway (unset: Apify is not used).
 - `APIFY_MONTHLY_RESULTS` (default 6000), `APIFY_PROFILES_PER_RUN` (default 15),
   `APIFY_POSTS_PER_PROFILE` (default 6): the Apify budget.
