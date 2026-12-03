@@ -509,6 +509,27 @@ select.sortsel{height:34px;width:auto;min-width:148px;font-size:13px;font-weight
     <div id="oBody"><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div></div>
   </div>
 </dialog>
+<dialog id="obdlg" aria-labelledby="obTitle">
+  <form method="dialog" id="obForm">
+    <h2 id="obTitle">Onboard to portal</h2>
+    <p class="sub" id="obSub"></p>
+    <label for="obName">School name (as it should appear on reports)</label>
+    <input class="input" id="obName" maxlength="160" required>
+    <label for="obSlug">Portal address (optional)</label>
+    <input class="input" id="obSlug" maxlength="40" pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" placeholder="Leave blank to use the school name" aria-describedby="obSlugHelp">
+    <p class="sub" id="obSlugHelp">Becomes &lt;address&gt;.cittaa.in. Lower-case letters, numbers and hyphens.</p>
+    <label for="obPName">Principal's name</label>
+    <input class="input" id="obPName" maxlength="120">
+    <label for="obPEmail">Principal's email</label>
+    <input class="input" id="obPEmail" type="email" maxlength="254" required>
+    <label for="obPackage">Package</label>
+    <select class="input" id="obPackage"><option value="">Not decided yet</option><option>Essential Wellness</option><option>Comprehensive Wellness</option><option>Premium Complete Care</option><option>Pilot</option></select>
+    <label class="toggle"><input type="checkbox" id="obWelcome"> Email the principal their sign-in now</label>
+    <p class="sub">Creates the school's workspace and principal login on portal.cittaa.in and a kick-off follow-up for customer success. Nothing is emailed unless you tick the box.</p>
+    <p class="sub" id="obErr" role="alert" style="color:var(--co-bad,#b42318)"></p>
+    <div class="row"><button class="btn" value="cancel" type="submit" formnovalidate>Cancel</button><button class="btn primary" id="obGo" value="go" type="submit">Onboard</button></div>
+  </form>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>

@@ -901,3 +901,9 @@ def instagram_seen(request: Request):
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+# ---------- onboarding a won school to portal.cittaa.in (app/onboarding.py) ----------
+from . import onboarding  # noqa: E402
+
+app.include_router(onboarding.router)

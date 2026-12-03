@@ -150,6 +150,19 @@ every page goes to `/login`, which says Google sign-in isn't set up yet. Only lo
 without `AUTH_REQUIRED` is open. The Google OAuth client (Web application) needs this redirect URI:
 `<PUBLIC_URL>/auth/google/callback`. Sessions last 30 days (`SESSION_DAYS`).
 
+## Onboarding a won school to the portal
+
+When a lead is marked **Won**, admins see **Onboard to portal** on it. The form (school name, optional portal
+address, principal's name and email, package) creates the school's workspace and principal login on
+portal.cittaa.in, the same as the portal's own Admin → Schools, plus a kick-off follow-up for customer success.
+The lead then shows **On portal ↗** with a **Programme status** button (has the principal signed in, how many
+reports are filed). Pressing Onboard twice returns the same school. Nothing is emailed to the school unless the
+admin ticks "Email the principal their sign-in now" or later presses **Send welcome email**.
+
+Only the school's name, address, CBSE number, package and principal contact go to the portal; nothing clinical
+comes back. Calls are signed with `SALES_BRIDGE_SECRET` (the portal side is `sales-bridge.js` in
+cittaa-report-agent, documented in its `docs/sales-link.md`). Code: `app/onboarding.py`, `app/portal_link.py`.
+
 ## Emails: welcome and new-lead alerts
 
 Emails go through [Resend](https://resend.com) (set `RESEND_API`).
@@ -210,6 +223,8 @@ hand: `python -m app.contacts --city hyderabad [--limit N]`.
 - `AUTH_REQUIRED`: `1` to require sign-in even without the Google settings; `0` to leave the site open
   on Railway (not recommended). Defaults to required on Railway.
 - `RESEND_API` (or `RESEND_API_KEY`): Resend API key for sending email.
+- `SALES_BRIDGE_SECRET`: 32+ characters, the same value as on the portal service; turns on Onboard to portal (web service only).
+- `PORTAL_URL`: defaults to `https://portal.cittaa.in`.
 - `MAIL_FROM`: sender, default `Cittaa Schools Leads <noreply@cittaa.in>` (the domain must be verified in Resend).
 - `MAIL_REPLY_TO`: optional reply-to address for the emails.
 - `LEAD_ALERT_EMAILS`: comma-separated recipients of new-lead alerts (default: everyone allowed to sign in).

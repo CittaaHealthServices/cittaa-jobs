@@ -29,6 +29,7 @@ const ICON={
 
 let D=null,POSTS=[],CITY={},CLAIMS=new Map(),ME=null,MYNAME="";
 let IS_ADMIN=false,ADMIN_CITIES=[],ADMIN_OWNER=[];const RUNNING=new Set();
+let ONB=new Map(),ONB_ON=false;   // won leads onboarded to portal.cittaa.in (app/onboarding.py)
 const PREF_KEY="sl_prefs_v2";
 const S={view:"leads",segment:"school",q:"",city:"",district:"",role:"",src:"",status:"",win:"7",unclaimed:false,sort:"new",school:"",schoolName:"",limit:PAGE};
 try{Object.assign(S,JSON.parse(localStorage.getItem(PREF_KEY)||"{}"))}catch(e){}
@@ -69,8 +70,9 @@ function prep(p,today,now){
 }
 async function load(silent){
   try{
-    const [r,c]=await Promise.all([api("/api/schools"),api("/api/claims")]);
+    const [r,c,o]=await Promise.all([api("/api/schools"),api("/api/claims"),api("/api/onboarding").catch(()=>null)]);
     if(!r.ok)throw new Error(r.status);
+    if(o&&o.ok){const j=await o.json();ONB=new Map(j.onboarded.map(x=>[x.post_id,x]));ONB_ON=!!j.enabled}
     D=await r.json();CITY=Object.fromEntries(D.cities.map(x=>[x.key,x.name]));
     if(c.ok)setClaims(await c.json());
     const today=istDay(new Date()),now=Date.now();
@@ -268,8 +270,15 @@ function ownerBlock(p){
   if(!c)return `<button class="btn" data-claim="${esc(p.id)}" type="button">${ICON.flag}Claim</button>`;
   if(isMine(c))return `<div class="owner"><span class="av sm" aria-hidden="true">${esc(initials(c.name||c.email))}</span><b>You</b>
     <label class="sr" for="st-${esc(p.id)}">Status</label><select class="input stsel" id="st-${esc(p.id)}" data-status="${esc(p.id)}">${STATUSES.map(s=>opt(s,STATUS_L[s],c.status)).join("")}</select>
-    <button class="btn sm ghost" data-edit="${esc(p.id)}" type="button">${c.note?"Edit note":"Add note"}</button></div>${c.note?`<div class="note">“${esc(c.note)}”</div>`:""}`;
-  return `<div class="owner"><span class="av sm" aria-hidden="true">${esc(initials(c.name||c.email))}</span><span>Claimed by <b>${esc(c.name||c.email)}</b></span><span class="status ${esc(c.status)}">${esc(STATUS_L[c.status]||c.status)}</span></div>${c.note?`<div class="note">“${esc(c.note)}”</div>`:""}`;
+    <button class="btn sm ghost" data-edit="${esc(p.id)}" type="button">${c.note?"Edit note":"Add note"}</button></div>${c.note?`<div class="note">“${esc(c.note)}”</div>`:""}${portalBlock(p,c)}`;
+  return `<div class="owner"><span class="av sm" aria-hidden="true">${esc(initials(c.name||c.email))}</span><span>Claimed by <b>${esc(c.name||c.email)}</b></span><span class="status ${esc(c.status)}">${esc(STATUS_L[c.status]||c.status)}</span></div>${c.note?`<div class="note">“${esc(c.note)}”</div>`:""}${portalBlock(p,c)}`;
+}
+// A won lead: its portal workspace once onboarded, or (admins) the button that onboards it.
+function portalBlock(p,c){
+  const o=ONB.get(p.id);
+  if(o)return `<div class="owner"><a class="chip won" href="${esc(o.url)}" target="_blank" rel="noopener noreferrer" title="Onboarded ${esc(fmtWhen(o.onboarded_at))} by ${esc(o.onboarded_by)}">On portal ↗</a><button class="btn sm ghost" data-onbstatus="${esc(p.id)}" type="button">Programme status</button>${IS_ADMIN&&!o.welcome_sent_at?`<button class="btn sm ghost" data-onbwelcome="${esc(p.id)}" type="button">Send welcome email</button>`:""}</div>`;
+  if(c&&c.status==="won"&&IS_ADMIN&&ONB_ON)return `<div class="owner"><button class="btn sm primary" data-onboard="${esc(p.id)}" type="button">Onboard to portal</button></div>`;
+  return "";
 }
 function card(p){
   const c=claimOf(p),other=!c&&schoolClaim(p);
@@ -537,7 +546,7 @@ async function adminPost(url,body,okMsg){
 
 // ---------- events ----------
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool],[data-runcity],[data-removemember],[data-toggleadmin]");if(!t)return;
+  const t=e.target.closest("[data-view],[data-seg],[data-win],[data-city],[data-kwin],[data-kunclaimed],[data-kstatus],[data-claim],[data-edit],[data-copy],[data-pick],[data-page],[data-cpage],[data-draft],[data-ocopy],[data-empty],[data-clearschool],[data-runcity],[data-removemember],[data-toggleadmin],[data-onboard],[data-onbstatus],[data-onbwelcome]");if(!t)return;
   const d=t.dataset;
   if(d.view){setView(d.view);return}
   if(d.seg){setSegment(d.seg);return}
@@ -553,6 +562,16 @@ document.addEventListener("click",async e=>{
     if(!await adminPost("/api/team",{email:d.toggleadmin,name:d.mname||"",admin:mk},mk?"Made admin":"Admin revoked"))return;return}
   if(d.claim){t.disabled=true;if(await postClaim({post_id:d.claim}))toast("Claimed. The team will see it's yours.");t.disabled=false;return}
   if(d.edit){openDialog(d.edit);return}
+  if(d.onboard){openOnboard(d.onboard);return}
+  if(d.onbstatus){t.disabled=true;try{const r=await api(`/api/onboarding/${encodeURIComponent(d.onbstatus)}/status`);const j=await r.json().catch(()=>({}));
+      if(!r.ok)toast(j.error||j.detail||"Couldn't reach the portal");
+      else{const x=j.portal||{};toast(`${x.name||"School"}: principal ${x.principal_signed_in?"has signed in":"has not signed in yet"} · ${nf(x.reports_filed||0)} report${x.reports_filed===1?"":"s"} filed${x.last_report_at?", latest "+fmtWhen(x.last_report_at):""}`)}}
+    catch(_){toast("Couldn't reach the portal")}t.disabled=false;return}
+  if(d.onbwelcome){const o=ONB.get(d.onbwelcome);if(!o||!confirmSend(o))return;t.disabled=true;
+    try{const r=await api(`/api/onboarding/${encodeURIComponent(d.onbwelcome)}/welcome`,{method:"POST"});const j=await r.json().catch(()=>({}));
+      if(r.ok&&j.onboarding){ONB.set(d.onbwelcome,j.onboarding);toast(j.email&&j.email.sent?"Welcome email sent to the principal":"The portal could not send the email");render()}
+      else toast(j.error||j.detail||"Couldn't send the welcome email")}
+    catch(_){toast("Couldn't send the welcome email")}t.disabled=false;return}
   if(d.copy){const p=POSTS.find(x=>x.id===d.copy);if(p&&await copyText(summary(p)))toast("Summary copied for WhatsApp or email");else toast("Couldn't copy");return}
   if(d.page){DS.page=+d.page;loadDir();$("dirSec").scrollIntoView({block:"start"});return}
   if(d.cpage){CS.page=+d.cpage;loadContacts();$("contactsSec").scrollIntoView({block:"start"});return}
@@ -605,8 +624,33 @@ $("csv").onclick=()=>{
   a.download=`cittaa-school-leads-${istDay(new Date())}.csv`;document.body.appendChild(a);a.click();a.remove();
 };
 
+// ---------- onboarding a won school to portal.cittaa.in ----------
+let obPost=null;
+function confirmSend(o){return window.confirm(`Email the principal of ${o.school} their portal sign-in now?`)}
+function openOnboard(id){
+  const p=POSTS.find(x=>x.id===id);if(!p)return;obPost=id;
+  $("obSub").textContent=`${p.school} · ${CITY[p.city]||p.city}`;
+  $("obName").value=p.school||"";$("obSlug").value="";$("obPName").value=p.head||"";$("obPEmail").value="";$("obPackage").value="";$("obWelcome").checked=false;
+  $("obErr").textContent="";$("obdlg").showModal();$("obPEmail").focus();
+}
+$("obForm").addEventListener("submit",async e=>{
+  if(e.submitter&&e.submitter.value==="cancel"){obPost=null;return}
+  e.preventDefault();const id=obPost;if(!id)return;
+  const btn=$("obGo");btn.disabled=true;$("obErr").textContent="";
+  const body={post_id:id,name:$("obName").value.trim(),slug:$("obSlug").value.trim().toLowerCase(),principal_name:$("obPName").value.trim(),
+    principal_email:$("obPEmail").value.trim(),package:$("obPackage").value,send_welcome:$("obWelcome").checked};
+  try{
+    const r=await api("/api/onboarding",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok&&j.onboarding){ONB.set(id,j.onboarding);obPost=null;$("obdlg").close();render();
+      toast(j.created?`Onboarded: ${j.onboarding.url.replace("https://","")}${body.send_welcome?" · welcome email sent":""}`:"Already on the portal")}
+    else{$("obErr").textContent=(j.error||j.detail||"The portal did not accept this.")+(j.slug?" Choose another portal address.":"");if(j.slug)$("obSlug").focus()}
+  }catch(_){$("obErr").textContent="Couldn't reach the server. Try again."}
+  btn.disabled=false;
+});
+
 load();
-setInterval(()=>{if(!document.hidden&&!$("dlg").open)load(true)},120000);
+setInterval(()=>{if(!document.hidden&&!$("dlg").open&&!$("obdlg").open)load(true)},120000);
 api("/api/me").then(r=>r.ok?r.json():null).then(m=>{
   if(!m||!m.email)return;const w=$("who");const nm=m.name||m.email;MYNAME=m.name||"";
   w.innerHTML=`<span class="av" aria-hidden="true">${esc(initials(nm))}</span><span class="nm" title="${esc(m.email)}">${esc(nm)}</span><a class="out" href="/logout">Sign out</a>`;
@@ -615,5 +659,7 @@ api("/api/me").then(r=>r.ok?r.json():null).then(m=>{
   $("adminNav").hidden=!IS_ADMIN;
   if(!IS_ADMIN&&S.view==="admin")setView("leads");
   if(S.view==="mine")renderHead();
+  if(D&&IS_ADMIN&&ONB_ON)render();   // show the Onboard button on won leads
 }).catch(()=>{});
 })();
+
