@@ -72,7 +72,8 @@ schools = Table(
     Column("city", String(20), nullable=False),
     Column("name", Text, nullable=False),
     Column("area", Text),
-    Column("type", String(20)),                             # K-12 | International | Special
+    Column("segment", String(12)),                          # school | university (null = school; see app/institutions)
+    Column("type", String(20)),                             # K-12 | International | Special | University | College
     Column("website", Text),                                # from the list, or found by search
     Column("careers_urls", Text),                           # JSON list of careers/vacancy pages found on the site
     Column("instagram", Text),                              # handle, without @
@@ -99,6 +100,7 @@ school_posts = Table(
     "school_posts", meta,
     Column("id", String(20), primary_key=True),
     Column("city", String(20), nullable=False),
+    Column("segment", String(12)),                          # school | university (null = school)
     Column("school_id", String(16)),                        # null when a job-board school isn't on our list
     Column("school_name", Text, nullable=False),
     Column("role", String(40), nullable=False),

@@ -1,0 +1,78 @@
+city,name,area,type,website
+hyderabad,University of Hyderabad,Gachibowli,University,https://uohyd.ac.in
+hyderabad,Osmania University,Amberpet,University,https://www.osmania.ac.in
+hyderabad,JNTU Hyderabad,Kukatpally,University,https://jntuh.ac.in
+hyderabad,International Institute of Information Technology Hyderabad,Gachibowli,University,https://www.iiit.ac.in
+hyderabad,Indian School of Business,Gachibowli,University,https://www.isb.edu
+hyderabad,BITS Pilani Hyderabad Campus,Shameerpet,University,https://www.bits-pilani.ac.in/hyderabad
+hyderabad,Mahindra University,Bahadurpally,University,https://www.mahindrauniversity.edu.in
+hyderabad,ICFAI Foundation for Higher Education,Donthanapally,University,https://www.ifheindia.org
+hyderabad,Chaitanya Bharathi Institute of Technology,Gandipet,College,https://www.cbit.ac.in
+hyderabad,Vasavi College of Engineering,Ibrahimbagh,College,https://www.vce.ac.in
+hyderabad,St. Francis College for Women,Begumpet,College,https://www.sfc.ac.in
+hyderabad,Nizam College,Basheerbagh,College,
+bengaluru,Indian Institute of Science,Malleswaram,University,https://iisc.ac.in
+bengaluru,Bangalore University,Jnana Bharathi,University,https://bangaloreuniversity.ac.in
+bengaluru,Christ University,Hosur Road,University,https://christuniversity.in
+bengaluru,Jain University,Jayanagar,University,https://www.jainuniversity.ac.in
+bengaluru,PES University,Banashankari,University,https://pes.edu
+bengaluru,Indian Institute of Management Bangalore,Bannerghatta Road,University,https://www.iimb.ac.in
+bengaluru,Azim Premji University,Sarjapura,University,https://azimpremjiuniversity.edu.in
+bengaluru,RV College of Engineering,Mysore Road,College,https://www.rvce.edu.in
+bengaluru,BMS College of Engineering,Basavanagudi,College,https://www.bmsce.ac.in
+bengaluru,MS Ramaiah Institute of Technology,Mathikere,College,https://www.msrit.edu
+bengaluru,St. Joseph's University,Langford Road,College,https://www.sju.edu.in
+bengaluru,Mount Carmel College,Vasanth Nagar,College,https://www.mccblr.edu.in
+chennai,University of Madras,Chepauk,University,https://www.unom.ac.in
+chennai,Anna University,Guindy,University,https://www.annauniv.edu
+chennai,Indian Institute of Technology Madras,Adyar,University,https://www.iitm.ac.in
+chennai,SRM Institute of Science and Technology,Kattankulathur,University,https://www.srmist.edu.in
+chennai,Sathyabama Institute of Science and Technology,Sholinganallur,University,https://www.sathyabama.ac.in
+chennai,Hindustan Institute of Technology and Science,Padur,University,https://hindustanuniv.ac.in
+chennai,Loyola College,Nungambakkam,College,https://www.loyolacollege.edu
+chennai,Madras Christian College,Tambaram,College,https://mcc.edu.in
+chennai,Stella Maris College,Cathedral Road,College,https://stellamariscollege.edu.in
+chennai,SSN College of Engineering,Kalavakkam,College,https://www.ssn.edu.in
+mumbai,University of Mumbai,Fort,University,https://mu.ac.in
+mumbai,Indian Institute of Technology Bombay,Powai,University,https://www.iitb.ac.in
+mumbai,SNDT Women's University,Churchgate,University,https://sndt.ac.in
+mumbai,Narsee Monjee Institute of Management Studies,Vile Parle,University,https://www.nmims.edu
+mumbai,Tata Institute of Social Sciences,Deonar,University,https://www.tiss.edu
+mumbai,St. Xavier's College Mumbai,Dhobi Talao,College,https://xaviers.edu
+mumbai,Jai Hind College,Churchgate,College,https://www.jaihindcollege.com
+mumbai,Mithibai College,Vile Parle,College,https://mithibai.ac.in
+mumbai,Veermata Jijabai Technological Institute,Matunga,College,https://vjti.ac.in
+mumbai,KJ Somaiya College of Engineering,Vidyavihar,College,https://kjsce.somaiya.edu
+pune,Savitribai Phule Pune University,Ganeshkhind,University,https://www.unipune.ac.in
+pune,Symbiosis International University,Lavale,University,https://www.siu.edu.in
+pune,MIT World Peace University,Kothrud,University,https://mitwpu.edu.in
+pune,Bharati Vidyapeeth,Dhankawadi,University,https://bharatividyapeeth.edu
+pune,Dr. D. Y. Patil Vidyapeeth,Pimpri,University,https://dpu.edu.in
+pune,FLAME University,Lavale,University,https://www.flame.edu.in
+pune,COEP Technological University,Shivajinagar,University,https://www.coep.org.in
+pune,Fergusson College,Shivajinagar,College,https://www.fergusson.edu
+pune,Vishwakarma Institute of Technology,Bibwewadi,College,https://www.vit.edu
+pune,Symbiosis Institute of Business Management,Lavale,College,
+delhi,University of Delhi,North Campus,University,https://www.du.ac.in
+delhi,Jawaharlal Nehru University,New Mehrauli Road,University,https://www.jnu.ac.in
+delhi,Jamia Millia Islamia,Okhla,University,https://www.jmi.ac.in
+delhi,Indian Institute of Technology Delhi,Hauz Khas,University,https://home.iitd.ac.in
+delhi,Delhi Technological University,Shahbad Daulatpur,University,https://dtu.ac.in
+delhi,Ambedkar University Delhi,Kashmere Gate,University,https://aud.ac.in
+delhi,Guru Gobind Singh Indraprastha University,Dwarka,University,https://www.ipu.ac.in
+delhi,Amity University,Noida,University,https://www.amity.edu
+delhi,Lady Shri Ram College for Women,Lajpat Nagar,College,https://lsr.edu.in
+delhi,Hindu College,North Campus,College,https://www.hinducollege.ac.in
+delhi,Miranda House,North Campus,College,https://www.mirandahouse.ac.in
+delhi,Manav Rachna University,Faridabad,University,https://manavrachna.edu.in
+ahmedabad,Gujarat University,Navrangpura,University,https://www.gujaratuniversity.ac.in
+ahmedabad,Indian Institute of Management Ahmedabad,Vastrapur,University,https://www.iima.ac.in
+ahmedabad,Nirma University,Chharodi,University,https://nirmauni.ac.in
+ahmedabad,Ahmedabad University,Navrangpura,University,https://ahduni.edu.in
+ahmedabad,CEPT University,University Road,University,https://cept.ac.in
+ahmedabad,Pandit Deendayal Energy University,Gandhinagar,University,https://www.pdeu.ac.in
+ahmedabad,Dhirubhai Ambani Institute of Information and Communication Technology,Gandhinagar,University,https://www.daiict.ac.in
+ahmedabad,GLS University,Ellisbridge,University,https://www.glsuniversity.ac.in
+ahmedabad,Karnavati University,Gandhinagar,University,https://karnavatiuniversity.edu.in
+ahmedabad,St. Xavier's College Ahmedabad,Navrangpura,College,https://sxca.edu.in
+ahmedabad,LD College of Engineering,Navrangpura,College,https://ldce.ac.in

@@ -65,6 +65,10 @@ main{max-width:1400px;margin:0 auto;padding:var(--s6) var(--s6) var(--s7)}
 h1{font-size:28px;font-weight:500;margin:var(--s1) 0 var(--s1);letter-spacing:-.3px;line-height:1.2}
 h2{font-size:16px;font-weight:600;margin:0;letter-spacing:-.1px}
 .lede{color:var(--co-muted);max-width:720px;margin:0;font-size:14.5px}
+.segtabs{display:inline-flex;background:#fff;border:1px solid var(--co-line);border-radius:10px;padding:3px;gap:2px;flex:none;box-shadow:var(--shadow)}
+.segtabs button{border:0;background:transparent;border-radius:7px;height:34px;padding:0 16px;font-size:13.5px;font-weight:600;color:var(--co-muted);cursor:pointer;white-space:nowrap}
+.segtabs button:hover{color:var(--co-ink)}
+.segtabs button[aria-pressed="true"]{background:var(--co-purple);color:#fff}
 .panel{background:var(--co-card);border:1px solid var(--co-line);border-radius:var(--r-lg);box-shadow:var(--shadow)}
 .phead{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:var(--s4) var(--s5);border-bottom:1px solid var(--co-line-2)}
 .phead .sub{font-size:13px;color:var(--co-muted)}
@@ -275,6 +279,7 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
   section{scroll-margin-top:122px}
   .health .lbl,#who .nm{display:none}
   .pagehead{flex-direction:column;align-items:flex-start;gap:var(--s3)}
+  .segtabs{width:100%}.segtabs button{flex:1 1 0}
   .lead{grid-template-columns:52px minmax(0,1fr);padding:var(--s4)}
   .fresh{height:48px}
   .lside{grid-column:1/-1;align-items:stretch;min-width:0}
@@ -329,7 +334,7 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
     <nav class="views" aria-label="Views">
       <button data-view="leads" aria-current="page">Leads</button>
       <button data-view="mine">My pipeline <span class="cnt" id="mineCount" hidden></span></button>
-      <button data-view="schools">Schools</button>
+      <button data-view="schools">Directory</button>
       <button data-view="contacts">Call sheet</button>
     </nav>
     <div class="hright">
@@ -346,6 +351,10 @@ dialog .row{display:flex;gap:var(--s2);justify-content:flex-end;margin-top:var(-
         <div class="eyebrow" id="eyebrow">Lead desk</div>
         <h1 id="h1">School hiring leads</h1>
         <p class="lede" id="lede">Every school in our seven regions hiring a psychologist, special educator, occupational, speech or behaviour therapist, found on careers pages, Instagram and job boards.</p>
+      </div>
+      <div class="segtabs" id="segTabs" role="group" aria-label="Show schools or universities">
+        <button data-seg="school" aria-pressed="true">Schools</button>
+        <button data-seg="university" aria-pressed="false">Universities</button>
       </div>
     </div>
     <div class="kpis" id="kpis">

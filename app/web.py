@@ -185,8 +185,16 @@ def _chunks(seq, n=500):
         yield seq[i:i + n]
 
 
-def _city_counts(conn) -> dict[str, dict]:
-    """Per city: schools tracked, checked at least once, with a website / careers page / Instagram, CBSE."""
+def _segment_cond(segment: str):
+    """DB filter for a vertical. 'school' (default) also matches rows with no segment set (all legacy rows)."""
+    S = db.schools
+    if segment == "university":
+        return S.c.segment == "university"
+    return or_(S.c.segment.is_(None), S.c.segment == "school")
+
+
+def _city_counts(conn, segment: str = "school") -> dict[str, dict]:
+    """Per city: institutions tracked, checked at least once, with a website / careers page / Instagram, CBSE."""
     from sqlalchemy import case, func
     S = db.schools
     one = lambda cond: func.sum(case((cond, 1), else_=0))  # noqa: E731
@@ -198,7 +206,7 @@ def _city_counts(conn) -> dict[str, dict]:
         one(S.c.careers_urls.is_not(None) & (S.c.careers_urls != "[]") & (S.c.careers_urls != "")).label("careers"),
         one(S.c.instagram.is_not(None) & (S.c.instagram != "")).label("instagram"),
         one(S.c.aff_no.is_not(None)).label("cbse"),
-    ).where(S.c.active.is_(True)).group_by(S.c.city)).mappings().all()
+    ).where(S.c.active.is_(True), _segment_cond(segment)).group_by(S.c.city)).mappings().all()
     return {r["city"]: {k: int(r[k] or 0) for k in ("total", "checked", "read", "websites", "careers", "instagram", "cbse")}
             for r in rows}
 
@@ -218,7 +226,8 @@ def _build_schools() -> dict:
         for part in _chunks(ids):
             for x in conn.execute(select(*cols).where(S.c.id.in_(part))).mappings():
                 info[x["id"]] = x
-        counts = _city_counts(conn)
+        counts = _city_counts(conn, "school")
+        ucounts = _city_counts(conn, "university")
         rr = {k: db.get_setting(conn, f"rr:{k}", None) for k in CITIES}
     latest, running = {}, set()
     for r in runs:
@@ -240,7 +249,8 @@ def _build_schools() -> dict:
 
     def post(p):
         x = info.get(p["school_id"]) or {}
-        return {"id": p["id"], "city": p["city"], "school_id": p["school_id"], "school": p["school_name"],
+        return {"id": p["id"], "city": p["city"], "segment": p["segment"] or "school",
+                "school_id": p["school_id"], "school": p["school_name"],
                 "type": x.get("type"), "role": p["role"], "title": p["title"], "snippet": p["snippet"],
                 "url": p["url"], "source": p["source"], "sources": json.loads(p["sources"]), "location": p["location"],
                 "posted": p["date_posted"].isoformat() if p["date_posted"] else None,
@@ -250,8 +260,8 @@ def _build_schools() -> dict:
 
     cities = []
     for k, v in CITIES.items():
-        c = {"key": k, "name": v["name"], **(counts.get(k) or {"total": 0, "checked": 0, "read": 0, "websites": 0,
-                                                                "careers": 0, "instagram": 0, "cbse": 0})}
+        zeros = {"total": 0, "checked": 0, "read": 0, "websites": 0, "careers": 0, "instagram": 0, "cbse": 0}
+        c = {"key": k, "name": v["name"], **(counts.get(k) or zeros), "uni": ucounts.get(k) or zeros}
         cur = rr.get(k) or {}
         c["rr"] = {"done": int(cur.get("next", 0)), "n": int(cur["n"]), "cycle": int(cur.get("cycle", 1)),
                    "runs": int(cur.get("runs", 0))} if cur.get("n") else None
@@ -274,6 +284,7 @@ def api_schools():
 
 DIRECTORY_PAGE = 100
 SCHOOL_TYPES = ("K-12", "International", "Special")
+UNI_TYPES = ("University", "College")
 
 
 def _like(q: str) -> str:
@@ -282,7 +293,7 @@ def _like(q: str) -> str:
 
 @app.get("/api/schools/directory")
 def api_school_directory(city: str = "", q: str = "", district: str = "", type: str = "", page: int = 1,
-                         csv: bool = False):
+                         csv: bool = False, segment: str = "school"):
     """The schools we track, 100 a page, searched and filtered on the server. Schools with openings in
     the last 30 days come first. `type` is K-12 / International / Special, or CBSE for directory schools.
     `districts` lists the districts (with school counts) for the chosen city's filter.
@@ -292,17 +303,17 @@ def api_school_directory(city: str = "", q: str = "", district: str = "", type: 
     if city and city not in CITIES:
         raise HTTPException(status_code=400, detail="Unknown city")
     q = q.strip()[:80]
-    conds = [S.c.active.is_(True)]
+    conds = [S.c.active.is_(True), _segment_cond(segment)]
     if city:
         conds.append(S.c.city == city)
     if district:
         conds.append(func.upper(func.coalesce(S.c.district, S.c.area, "")) == district.strip().upper())
     if type == "CBSE":
         conds.append(S.c.aff_no.is_not(None))
-    elif type in SCHOOL_TYPES:
+    elif type in SCHOOL_TYPES or type in UNI_TYPES:
         conds.append(S.c.type == type)
     elif type:
-        raise HTTPException(status_code=400, detail="Unknown school type")
+        raise HTTPException(status_code=400, detail="Unknown type")
     if q:
         pat = _like(q)
         conds.append(or_(*(col.ilike(pat, escape="\\") for col in (S.c.name, S.c.area, S.c.district, S.c.aff_no,
@@ -440,7 +451,7 @@ def _phones(v):
 
 @app.get("/api/contacts")
 def api_contacts(request: Request, city: str = "", district: str = "", q: str = "", have: str = "",
-                 page: int = 1, csv: bool = False):
+                 page: int = 1, csv: bool = False, segment: str = "school"):
     """The call sheet: active schools with phone, e-mail, principal and current openings. Schools with
     open roles come first, then those we can reach by phone, then by name. `have`=phone|email|any limits
     it to schools with that contact. With csv=true, downloads the whole filtered sheet."""
@@ -450,7 +461,7 @@ def api_contacts(request: Request, city: str = "", district: str = "", q: str = 
     if city and city not in CITIES:
         raise HTTPException(status_code=400, detail="Unknown city")
     q = q.strip()[:80]
-    conds = [S.c.active.is_(True)]
+    conds = [S.c.active.is_(True), _segment_cond(segment)]
     if city:
         conds.append(S.c.city == city)
     if district:
