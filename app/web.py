@@ -1,4 +1,4 @@
-"""Web server: the Cittaa Jobs page plus a small JSON API it reads from."""
+"""Web server: the Schools Leads page plus a small JSON API it reads from."""
 from __future__ import annotations
 
 import json
@@ -39,7 +39,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 for _noisy in ("JobSpy", "jobspy", "urllib3", "httpx"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
-app = FastAPI(title="Cittaa Jobs", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title="Schools Leads", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 IS_HTTPS = os.environ.get("RAILWAY_ENVIRONMENT") is not None or os.environ.get("PUBLIC_URL", "").startswith("https")
 OPEN_PATHS = {"/login", "/auth/google", "/auth/google/callback", "/healthz", "/api/run", "/favicon.ico"}

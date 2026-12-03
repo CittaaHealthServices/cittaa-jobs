@@ -1,4 +1,4 @@
-# Cittaa Jobs
+# Schools Leads (Cittaa)
 
 Daily list of openings for psychologists, special educators, occupational therapists,
 speech therapists and behaviour therapists **at schools** in Mumbai, Delhi NCR, Bengaluru,
