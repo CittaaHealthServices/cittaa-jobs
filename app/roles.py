@@ -9,8 +9,10 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 # and the title pattern a posting must match to be kept.
 ROLES: dict[str, dict] = {
     "Psychologist": {
-        "terms": ["psychologist"],
-        "pattern": r"psycholog(?:ist|ists)\b|psycho-?therapist",
+        # Cittaa places school counsellors and psychologists together, so a school/guidance/
+        # wellbeing counsellor counts here too. Admission/career/sales "counsellors" are excluded below.
+        "terms": ["psychologist", "school counsellor"],
+        "pattern": r"psycholog(?:ist|ists)\b|psycho-?therapists?\b|counsell?ors?\b|counsell?ing\s+psychologists?\b",
     },
     "Special Educator": {
         "terms": ["special educator"],
@@ -35,7 +37,10 @@ _ROLE_RX = [(name, re.compile(cfg["pattern"], re.I)) for name, cfg in ROLES.item
 # Titles that contain a role keyword but are not that job.
 _EXCLUDE_RX = re.compile(
     r"\b(?:sales|marketing|business development|bde|telecaller|tele-?caller|recruiter|"
-    r"content writer|data entry|medical representative|front desk|receptionist)\b",
+    r"content writer|data entry|medical representative|front desk|receptionist)\b"
+    # a "counsellor" for admissions / careers / sales etc. is not the wellbeing role Cittaa places
+    r"|\b(?:admissions?|careers?|academic|course|education(?:al)?|placement|financial|loan|"
+    r"sales|pre-?sales|tele|marketing)[\s-]*counsell?ors?\b",
     re.I,
 )
 
@@ -233,13 +238,20 @@ def roles_in_text(text: str | None) -> list[str]:
     if not text:
         return []
     t = " ".join(text.split())
-    return [name for name, rx in _ROLE_RX if rx.search(t)]
+    out = []
+    for name, rx in _ROLE_RX:
+        for m in rx.finditer(t):
+            # a nearby "admission/career/sales counsellor" etc. is not the role we want
+            if not _EXCLUDE_RX.search(t[max(0, m.start() - 24):m.end() + 4]):
+                out.append(name)
+                break
+    return out
 
 
 # On a school's careers page a role only counts when it names the person hired
 # ("Occupational Therapist"), not the service ("occupational therapy").
 _JOB_RX = [
-    ("Psychologist", re.compile(r"psycholog(?:ist|ists)\b|psycho-?therapists?\b", re.I)),
+    ("Psychologist", re.compile(ROLES["Psychologist"]["pattern"], re.I)),
     ("Special Educator", re.compile(ROLES["Special Educator"]["pattern"] + r"|special\s+needs\s+(?:teacher|educator)s?", re.I)),
     ("Occupational Therapist", re.compile(r"occupational\s+therapists?\b", re.I)),
     ("Speech Therapist", re.compile(r"speech(?:\s*(?:and|&|-)?\s*language)?\s+(?:therapists?|pathologists?)\b|\bslp\b|"

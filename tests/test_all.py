@@ -18,6 +18,11 @@ from app.roles import canonical_url, classify, fingerprint, parse_location  # no
     ("Child Psychologist - Hyderabad", "Psychologist"),
     ("Counselling Psychologist (Female)", "Psychologist"),
     ("Psychotherapist", "Psychologist"),
+    ("School Counsellor", "Psychologist"),
+    ("Social Emotional Counsellor (Grade 9-12)", "Psychologist"),
+    ("Guidance Counselor", "Psychologist"),
+    ("Counselling Psychologist", "Psychologist"),
+    ("Wellbeing Counsellor", "Psychologist"),
     ("Special Educator", "Special Educator"),
     ("Special Education Teacher", "Special Educator"),
     ("Shadow Teacher for autism", "Special Educator"),
@@ -41,6 +46,7 @@ def test_classify_matches(title, role):
 @pytest.mark.parametrize("title", [
     "Sales Executive - Psychologist Clinic", "Physiotherapist", "Software Engineer", "Psychology Teacher",
     "Telecaller for speech therapy centre", "Nurse", "", None,
+    "Admission Counsellor", "Career Counselor", "Academic Counsellor", "Sales Counsellor", "Education Counsellor",
 ])
 def test_classify_rejects(title):
     assert classify(title) is None
@@ -156,7 +162,7 @@ def test_failing_site_is_retried_and_partial():
     fetch, calls = fake_fetch_factory(data, fail=("naukri",))
     s = collect.run(fetch=fetch, pause=lambda _: None)
     assert s["status"] == "partial" and s["new"] == 2
-    assert len([c for c in calls if c[0] == "naukri"]) == 6 * collect.ATTEMPTS
+    assert len([c for c in calls if c[0] == "naukri"]) == 7 * collect.ATTEMPTS
 
 
 def test_all_sites_fail_marks_failed():

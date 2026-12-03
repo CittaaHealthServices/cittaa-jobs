@@ -256,6 +256,11 @@ def test_only_real_vacancies_count_on_careers_pages():
         "Special Educator - Must be RCI qualified": ["Special Educator"],
         "Speech and Language Therapist": ["Speech Therapist"],
         "Counselling Psychologist": ["Psychologist"],
+        "Social Emotional Counsellor (Grade 9-12)": ["Psychologist"],
+        "School Counsellor": ["Psychologist"],
+        "Positions: School Counsellor, Special Educator": ["Psychologist", "Special Educator"],
+        "Admissions Counsellor": [],
+        "Career Counselor - help students pick a stream": [],
         "We are hiring a Behaviour Therapist for our inclusion team": ["Behaviour Therapist"],
     }
     for text, want in cases.items():
