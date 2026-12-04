@@ -10,7 +10,7 @@ os.environ["SQLITE_PATH"] = os.path.join(tempfile.mkdtemp(), "t.db")
 os.environ["RUN_KEY"] = "testkey"
 
 from app import collect, db  # noqa: E402
-from app.roles import canonical_url, classify, fingerprint, parse_location  # noqa: E402
+from app.roles import canonical_url, classify, fingerprint, is_sales_counsellor, parse_location  # noqa: E402
 
 
 @pytest.mark.parametrize("title,role", [
@@ -50,6 +50,40 @@ def test_classify_matches(title, role):
 ])
 def test_classify_rejects(title):
     assert classify(title) is None
+
+
+# A university/EdTech "Counsellor" that is really inside-sales / admissions, not the wellbeing role.
+_SALES_COUNSELLOR_JD = (
+    "Handle inbound and outbound calls with prospective learners. Explain the programme, curriculum, fee and "
+    "admission process. Drive leads from enquiry to application and enrolment. 1-4 years in EdTech / Education "
+    "sales. Strong experience in inside sales and counselling. Role: Telesales. Department: Sales & Business "
+    "Development. Role Category: Retail & B2C Sales.")
+_WELLBEING_COUNSELLOR_JD = (
+    "Provide individual and group counselling to students. Support social-emotional wellbeing and mental health, "
+    "run life-skills sessions, and liaise with parents and teachers. Master's in Psychology / Counselling.")
+
+
+@pytest.mark.parametrize("title,desc,flagged", [
+    ("Counsellor", _SALES_COUNSELLOR_JD, True),               # the Ahmedabad University telesales example
+    ("Counsellor", "Admission counsellor, achieve enrolment targets, EdTech", True),
+    ("Counsellor", _WELLBEING_COUNSELLOR_JD, False),          # a genuine school wellbeing counsellor
+    ("School Counsellor", _SALES_COUNSELLOR_JD, False),       # explicit wellbeing title: never dropped
+    ("Wellbeing Counsellor", _SALES_COUNSELLOR_JD, False),
+    ("Counselling Psychologist", _SALES_COUNSELLOR_JD, False),
+    ("Special Educator", _SALES_COUNSELLOR_JD, False),        # not a counsellor title at all
+    ("Counsellor", None, False),                              # no description -> keep
+])
+def test_is_sales_counsellor(title, desc, flagged):
+    assert is_sales_counsellor(title, desc) is flagged
+
+
+def test_normalise_drops_sales_counsellor_keeps_wellbeing():
+    base = {"location": "Ahmedabad, Gujarat, India", "job_url": "https://www.naukri.com/job-123",
+            "company": "Ahmedabad University", "date_posted": date.today()}
+    sales = collect.normalise({**base, "title": "Counsellor", "description": _SALES_COUNSELLOR_JD}, "naukri")
+    assert sales is None
+    good = collect.normalise({**base, "title": "Counsellor", "description": _WELLBEING_COUNSELLOR_JD}, "naukri")
+    assert good and good["role"] == "Psychologist"
 
 
 def test_location():
