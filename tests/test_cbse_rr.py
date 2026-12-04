@@ -501,3 +501,27 @@ def test_district_comes_only_from_state_cell():
     (row,) = parse_rows(html)
     assert row["district"] == "NIZAMABAD"
     assert row["website"].startswith("https://bodhantown.kvs.ac.in")
+
+
+def test_apify_never_sends_a_shared_handle_twice(fresh, monkeypatch, tmp_path):
+    # Mumbai, 4 Dec: two branches shared one account and Apify rejected the whole call (duplicate directUrls)
+    monkeypatch.setattr(schools, "DATA", tmp_path / "empty.csv")
+    (tmp_path / "empty.csv").write_text("city,name,area,type,website\n")
+    add_cbse_schools(4)
+    handles = ["narayana_schools", "@Narayana_Schools/", "https://www.instagram.com/narayana_schools/", "school_3"]
+    with db.engine.begin() as c:
+        for i, h in enumerate(handles):
+            c.execute(db.schools.update().where(db.schools.c.aff_no == f"9{i:05d}").values(instagram=h))
+    monkeypatch.setenv("APIFY_TOKEN", "sekret-token-123")
+    monkeypatch.setenv("APIFY_PROFILES_PER_RUN", "15")
+    sent = []
+
+    def poster(url, body, timeout):
+        sent.append(body)
+        return [apify_items("narayana_schools", "DAbc12345")]
+
+    s = schools.run("pune", http=FakeWeb(), board=lambda *a: [], pause=lambda _: None, cbse_refresh=False, apify_poster=poster)
+    urls = sent[0]["directUrls"]
+    assert len(urls) == len(set(urls)) == 2
+    assert set(urls) == {"https://www.instagram.com/narayana_schools/", "https://www.instagram.com/school_3/"}
+    assert "errors" not in s["instagram"] and s["instagram"]["kept"] == 2

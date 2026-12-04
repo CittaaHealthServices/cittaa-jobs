@@ -72,6 +72,13 @@ def _when(item: dict) -> date | None:
         return None
 
 
+def _handle(raw: str) -> str:
+    """Normalise a stored Instagram handle ("@Foo", "foo/", "instagram.com/foo") to "foo"."""
+    h = str(raw or "").strip().rstrip("/")
+    h = h.rsplit("instagram.com/", 1)[-1]
+    return h.split("?", 1)[0].strip("/@ ").lower()
+
+
 def read_schools(city: str, schools: list[dict], *, poster: Callable | None = None,
                  today: date | None = None) -> tuple[list[dict], dict]:
     """Instagram vacancies of up to APIFY_PROFILES_PER_RUN of these schools (those with a handle)."""
@@ -85,7 +92,14 @@ def read_schools(city: str, schools: list[dict], *, poster: Callable | None = No
     stats = {"via": "apify", "enabled": True, "profiles": 0, "items": 0, "kept": 0, "budget_left": None,
              "blocked": None, "schools": 0, "errors": []}
 
-    candidates = sorted((s for s in schools if s.get("instagram")), key=lambda s: s["id"])
+    # One school per handle: chain branches often share an account (narayana_schools, sri_intl), and Apify
+    # rejects a call whose directUrls repeat ("must NOT have duplicate items"), losing the whole batch.
+    candidates, seen = [], set()
+    for s in sorted((s for s in schools if s.get("instagram")), key=lambda s: s["id"]):
+        handle = _handle(s["instagram"])
+        if handle and handle not in seen:
+            seen.add(handle)
+            candidates.append({**s, "instagram": handle})
     with db.engine.begin() as conn:
         used = int(db.get_setting(conn, _month_key(today), 0) or 0)
         left = max(0, monthly - used)
