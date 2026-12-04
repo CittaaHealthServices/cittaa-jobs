@@ -58,6 +58,34 @@ def classify(title: str | None) -> str | None:
     return None
 
 
+# A posting titled like a counsellor whose body is really inside-sales / admissions / telesales
+# (EdTech enrolment, course-fee follow-up, B2C targets), not the student-wellbeing role Cittaa places.
+# The title alone ("Counsellor") can't tell them apart, so the job description decides.
+_SALES_JD_RX = re.compile(
+    r"\b(?:tele-?sales|tele-?call\w*|inside\s+sales|field\s+sales|b2[cb]\s+sales|"
+    r"business\s+development|lead\s+(?:generation|conversion)|sales\s+targets?|revenue\s+targets?|"
+    r"enrol?lments?\s+(?:targets?|process|counsel\w*)|admissions?\s+(?:targets?|sales)|"
+    r"course\s+fees?|fee\s+(?:collection|payment)|ed-?tech|edu-?tech|upskilling|"
+    r"prospective\s+learners?|convert(?:ing)?\s+(?:leads?|learners?)|"
+    r"retail\s*&?\s*b2c|sales\s*&?\s*business\s+development)\b", re.I)
+_COUNSELLOR_TITLE_RX = re.compile(r"\bcounsell?ors?\b|\bcounsell?ing\b", re.I)
+# explicit wellbeing / clinical counsellor titles — always the role we want, never dropped as sales
+_WELLBEING_TITLE_RX = re.compile(
+    r"psycholog|psychotherap|counsell?ing\s+psycholog|school\s+counsell?or|"
+    r"(?:student|wellbeing|well-being|guidance|mental\s+health|emotional)\s+counsell?or", re.I)
+
+
+def is_sales_counsellor(title: str | None, description: str | None = None) -> bool:
+    """True when a counsellor-titled posting is an inside-sales / admissions / telesales role
+    (its description names sales, enrolment or EdTech work), not the wellbeing counsellor.
+    An explicit wellbeing or clinical title (school / wellbeing counsellor, psychologist) is never flagged."""
+    t = " ".join((title or "").split())
+    if not _COUNSELLOR_TITLE_RX.search(t) or _WELLBEING_TITLE_RX.search(t):
+        return False
+    blob = t + " " + " ".join((description or "").split())
+    return bool(_SALES_JD_RX.search(blob))
+
+
 STATES = [
     "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat",
     "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh",

@@ -18,7 +18,7 @@ from typing import Callable
 from sqlalchemy import func, select
 
 from . import db
-from .roles import ROLES, canonical_url, classify, fingerprint, parse_location
+from .roles import ROLES, canonical_url, classify, fingerprint, is_sales_counsellor, parse_location
 
 log = logging.getLogger("collector")
 UTC = timezone.utc
@@ -97,6 +97,9 @@ def normalise(raw: dict, site: str) -> dict | None:
     title = _str(raw.get("title"))
     role = classify(title)
     if not role:
+        return None
+    # a "Counsellor" whose description is really inside-sales / admissions / EdTech is not the wellbeing role
+    if role == "Psychologist" and is_sales_counsellor(title, _str(raw.get("description"))):
         return None
     city, state, is_india, remote = parse_location(_str(raw.get("location")))
     if not is_india:
