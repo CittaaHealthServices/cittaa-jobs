@@ -11,12 +11,18 @@ ROLES: dict[str, dict] = {
     "Psychologist": {
         # Cittaa places school counsellors and psychologists together, so a school/guidance/
         # wellbeing counsellor counts here too. Admission/career/sales "counsellors" are excluded below.
-        "terms": ["psychologist", "school counsellor"],
-        "pattern": r"psycholog(?:ist|ists)\b|psycho-?therapists?\b|counsell?ors?\b|counsell?ing\s+psychologists?\b",
+        # A psychology teacher (PGT/TGT Psychology) counts here too.
+        "terms": ["psychologist", "school counsellor", "psychology teacher"],
+        "pattern": r"psycholog(?:ist|ists)\b|psycho-?therapists?\b|counsell?ors?\b|counsell?ing\s+psychologists?\b|"
+                   r"psychology\s+(?:teachers?|faculty|lecturers?|educators?)\b|\b[pt]gt\W{0,3}psychology\b",
     },
     "Special Educator": {
-        "terms": ["special educator"],
-        "pattern": r"special\s*(?:needs\s*)?educat(?:or|ion\s+teacher)|special\s+ed(?:ucation)?\s+teacher|\bsped\b|shadow\s+teacher",
+        # Remedial / learning-support teachers and inclusion / SEN coordinators count here too.
+        "terms": ["special educator", "remedial teacher"],
+        "pattern": r"special\s*(?:needs\s*)?educat(?:or|ion\s+teacher)|special\s+ed(?:ucation)?\s+teacher|\bsped\b|shadow\s+teacher|"
+                   r"remedial\s+(?:teachers?|educators?|instructors?)|learning\s+support\s+(?:teachers?|educators?|facilitators?)|"
+                   r"inclusion\s+(?:co-?ordinators?|teachers?|facilitators?|educators?)|"
+                   r"special\s+(?:needs\s+)?educat\w*\s+co-?ordinators?|\bsenco\b|\bsen\s+co-?ordinators?",
     },
     "Occupational Therapist": {
         "terms": ["occupational therapist"],
@@ -40,9 +46,23 @@ _EXCLUDE_RX = re.compile(
     r"content writer|data entry|medical representative|front desk|receptionist)\b"
     # a "counsellor" for admissions / careers / sales etc. is not the wellbeing role Cittaa places
     r"|\b(?:admissions?|careers?|academic|course|education(?:al)?|placement|financial|loan|"
-    r"sales|pre-?sales|tele|marketing)[\s-]*counsell?ors?\b",
+    r"sales|pre-?sales|tele|marketing|"
+    # counsellors who are not the school-wellbeing role: travel/visa, fitness/beauty, money and property,
+    # customer-facing, and medical/clinic counsellors (HIV, IVF, genetic, de-addiction, marriage etc.)
+    r"visa|immigration|study\s+abroad|overseas(?:\s+education)?|abroad|travel|tour|holiday|"
+    r"fitness|gym|diet|dietary|nutrition(?:al)?|weight\s+loss|beauty|hair|skin|cosmetic|aesthetic|slimming|wellness\s+centre|"
+    r"insurance|real\s+estate|property|debt|credit|investment|wealth|tax|legal|franchise|"
+    r"customer|client|patient|hospital|medical|clinical\s+trials?|pharmacy|"
+    r"enrol?lments?|programs?|programmes?|ivf|fertility|genetic|lactation|hiv|ictc|art|tb|"
+    r"de-?addiction|addiction|rehab(?:ilitation)?|marriage|marital|relationship|pre-?marital)[\s-]*counsell?ors?\b",
     re.I,
 )
+
+
+# "Behavioural analyst" in banking, fraud, risk or data work is not the ABA / behaviour therapy role.
+_NOT_BEHAVIOUR_THERAPY_RX = re.compile(
+    r"\b(?:fraud|risk|credit|cyber|security|bank\w*|aml|kyc|trading|transaction|consumer|customer|marketing|"
+    r"business|data|insights?|analytics|threat|financial|finance|loan|collections?|ux|user)\b", re.I)
 
 
 def classify(title: str | None) -> str | None:
@@ -54,6 +74,8 @@ def classify(title: str | None) -> str | None:
         return None
     for name, rx in _ROLE_RX:
         if rx.search(t):
+            if name == "Behaviour Therapist" and _NOT_BEHAVIOUR_THERAPY_RX.search(t):
+                return None
             return name
     return None
 
@@ -67,12 +89,40 @@ _SALES_JD_RX = re.compile(
     r"enrol?lments?\s+(?:targets?|process|counsel\w*)|admissions?\s+(?:targets?|sales)|"
     r"course\s+fees?|fee\s+(?:collection|payment)|ed-?tech|edu-?tech|upskilling|"
     r"prospective\s+learners?|convert(?:ing)?\s+(?:leads?|learners?)|"
-    r"retail\s*&?\s*b2c|sales\s*&?\s*business\s+development)\b", re.I)
+    r"retail\s*&?\s*b2c|sales\s*&?\s*business\s+development|"
+    r"admissions?\s+(?:enquir\w*|inquir\w*|process|desk|office|counsel\w*|team)|"
+    r"(?:handl\w*|respond\w*\s+to|attend\w*\s+to)\s+(?:parent\s+|walk-?in\s+)?(?:enquiries|inquiries|walk-?ins)|"
+    r"campus\s+(?:tours?|visits?)\s+for\s+parents)\b", re.I)
 _COUNSELLOR_TITLE_RX = re.compile(r"\bcounsell?ors?\b|\bcounsell?ing\b", re.I)
 # explicit wellbeing / clinical counsellor titles — always the role we want, never dropped as sales
 _WELLBEING_TITLE_RX = re.compile(
     r"psycholog|psychotherap|counsell?ing\s+psycholog|school\s+counsell?or|"
     r"(?:student|wellbeing|well-being|guidance|mental\s+health|emotional)\s+counsell?or", re.I)
+
+
+# What a school counsellor's job description talks about: students' wellbeing, emotions, behaviour.
+_SCHOOL_WELLBEING_JD_RX = re.compile(
+    r"\b(?:well-?being|socio-?emotional|social[\s-]+emotional|emotional|mental\s+health|psycholog\w*|"
+    r"guidance|pastoral|behaviou?r(?:al)?|adolescen\w*|life\s+skills|bullying|pocso|child\s+protection|"
+    r"safeguarding|stress|anxiety|peer\s+relationships?|individual\s+(?:and|&)\s+group\s+counsel\w*|"
+    r"(?:students?|children|learners?)\W+(?:\w+\W+){0,4}?counsel\w*|counsel\w*\W+(?:\w+\W+){0,4}?(?:students?|children|learners?))\b",
+    re.I)
+
+
+def is_school_counsellor(title: str | None, description: str | None = None, company: str | None = None) -> bool:
+    """For a posting whose title only says "Counsellor" (no psychologist / school / wellbeing in it): True when it
+    is the school-counsellor role, like a school psychologist's. That needs the employer to be a school or
+    university, or the description to be about students' wellbeing, and never sales / admissions work.
+    Titles that already say psychologist, school counsellor, wellbeing counsellor etc. are always True."""
+    t = " ".join((title or "").split())
+    if not _COUNSELLOR_TITLE_RX.search(t) or _WELLBEING_TITLE_RX.search(t):
+        return True
+    if is_sales_counsellor(t, description):
+        return False
+    desc = " ".join((description or "").split())
+    if desc:
+        return bool(_SCHOOL_WELLBEING_JD_RX.search(desc))
+    return looks_like_school(company) or looks_like_university(company)
 
 
 def is_sales_counsellor(title: str | None, description: str | None = None) -> bool:

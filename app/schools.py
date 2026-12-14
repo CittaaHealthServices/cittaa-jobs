@@ -497,6 +497,28 @@ def board_fetch(site: str, term: str, hours: int, location: str) -> list[dict]:
     return df.to_dict("records")
 
 
+# ---------- tidying saved postings ----------
+def prune_unmatched(city: str) -> int:
+    """Remove saved postings that today's role rules no longer accept (e.g. a visa or fitness "counsellor",
+    a banking "behavioural analyst"). A posting someone on the team has claimed is left alone."""
+    from .roles import _EXCLUDE_RX, _NOT_BEHAVIOUR_THERAPY_RX
+    P, C = db.school_posts, db.lead_claims
+    gone = []
+    with db.engine.begin() as conn:
+        claimed = {r[0] for r in conn.execute(select(C.c.post_id))}
+        for r in conn.execute(select(P.c.id, P.c.role, P.c.title).where(P.c.city == city)).mappings().all():
+            t = " ".join((r["title"] or "").split())
+            bad = bool(_EXCLUDE_RX.search(t)) or (r["role"] == "Behaviour Therapist" and _NOT_BEHAVIOUR_THERAPY_RX.search(t))
+            if bad and r["id"] not in claimed:
+                gone.append((r["id"], t))
+        for pid, _ in gone:
+            conn.execute(P.delete().where(P.c.id == pid))
+    if gone:
+        log.info("Removed %d saved postings that are not our roles, e.g. %s", len(gone),
+                 " | ".join(t for _, t in gone[:10]))
+    return len(gone)
+
+
 # ---------- saving ----------
 def _source(p: dict) -> dict:
     src = {"site": p["site"], "url": p["url"]}
@@ -630,6 +652,10 @@ def run(city: str, *, http: Http | None = None, board: Callable = board_fetch, p
         first = not conn.execute(select(R.c.id).where(R.c.city == city, R.c.status != "running")).first()
         run_id = conn.execute(R.insert().values(city=city, started_at=now, status="running", first=first)).inserted_primary_key[0]
 
+    try:
+        prune_unmatched(city)
+    except Exception as e:  # noqa: BLE001  (tidying is a bonus; the run goes on without it)
+        log.warning("tidying saved postings failed: %s", e)
     sync_list(city)
     from . import institutions
     try:

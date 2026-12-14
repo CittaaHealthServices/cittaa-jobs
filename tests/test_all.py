@@ -44,7 +44,7 @@ def test_classify_matches(title, role):
 
 
 @pytest.mark.parametrize("title", [
-    "Sales Executive - Psychologist Clinic", "Physiotherapist", "Software Engineer", "Psychology Teacher",
+    "Sales Executive - Psychologist Clinic", "Physiotherapist", "Software Engineer",
     "Telecaller for speech therapy centre", "Nurse", "", None,
     "Admission Counsellor", "Career Counselor", "Academic Counsellor", "Sales Counsellor", "Education Counsellor",
 ])
@@ -196,7 +196,7 @@ def test_failing_site_is_retried_and_partial():
     fetch, calls = fake_fetch_factory(data, fail=("naukri",))
     s = collect.run(fetch=fetch, pause=lambda _: None)
     assert s["status"] == "partial" and s["new"] == 2
-    assert len([c for c in calls if c[0] == "naukri"]) == 7 * collect.ATTEMPTS
+    assert len([c for c in calls if c[0] == "naukri"]) == sum(len(r["terms"]) for r in collect.ROLES.values()) * collect.ATTEMPTS
 
 
 def test_all_sites_fail_marks_failed():
@@ -345,3 +345,33 @@ def test_site_open_when_google_not_set_up(monkeypatch):
     from app import web
     with TestClient(web.app) as c:
         assert c.get("/api/jobs").status_code == 200
+
+
+@pytest.mark.parametrize("title", [
+    "Visa Counsellor", "Study Abroad Counsellor", "Travel Counsellor", "Fitness Counsellor", "Diet Counsellor",
+    "Beauty Counsellor", "Insurance Counsellor", "Real Estate Counsellor", "Credit Counsellor", "Customer Counsellor",
+    "Patient Counsellor", "IVF Counsellor", "Genetic Counsellor", "HIV Counsellor", "De-addiction Counsellor",
+    "Marriage Counsellor", "Enrollment Counsellor", "Behavioural Analyst - Fraud Risk", "Behavioral Analyst (Credit Risk)",
+])
+def test_classify_rejects_non_school_roles(title):
+    assert classify(title) is None
+
+
+@pytest.mark.parametrize("title,role", [
+    ("PGT Psychology", "Psychologist"), ("Psychology Teacher", "Psychologist"),
+    ("Remedial Teacher", "Special Educator"), ("Learning Support Teacher", "Special Educator"),
+    ("Inclusion Coordinator", "Special Educator"), ("Special Education Coordinator", "Special Educator"),
+    ("SENCO", "Special Educator"), ("Occupational Therapy Intern", "Occupational Therapist"),
+    ("Behaviour Analyst (BCBA)", "Behaviour Therapist"),
+])
+def test_classify_new_school_roles(title, role):
+    assert classify(title) == role
+
+
+def test_plain_counsellor_needs_school_or_wellbeing_jd():
+    from app.roles import is_school_counsellor
+    assert is_school_counsellor("Counsellor", None, "Delhi Public School")
+    assert not is_school_counsellor("Counsellor", None, "ABC Placements")
+    assert is_school_counsellor("Counsellor", "Individual and group counselling for students; socio-emotional support", "XYZ Consultants")
+    assert not is_school_counsellor("Counsellor", "Handle parent enquiries and the admission process", "Oakridge International School")
+    assert is_school_counsellor("School Counsellor", "Handle parent enquiries", "ABC Placements")
